@@ -1,9 +1,11 @@
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import API from "../../services/api";
 
 function Register() {
+  const navigate = useNavigate();
+
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -12,7 +14,6 @@ function Register() {
   });
 
   const [loading, setLoading] = useState(false);
-  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
   const handleChange = (e) => {
@@ -26,18 +27,20 @@ function Register() {
     e.preventDefault();
 
     setLoading(true);
-    setMessage("");
     setError("");
 
     try {
-      const response = await API.post("/auth/register", formData);
+      await API.post("/auth/register", formData);
 
-      setMessage(
-        response.data.message || "Registration successful. Please check your email for OTP."
-      );
+      navigate("/verify-otp", {
+        state: {
+          email: formData.email,
+        },
+      });
     } catch (err) {
       setError(
-        err.response?.data?.message || "Registration failed. Please try again."
+        err.response?.data?.message ||
+          "Registration failed. Please try again."
       );
     } finally {
       setLoading(false);
@@ -54,12 +57,6 @@ function Register() {
         <p className="mb-8 text-center text-sm text-slate-500">
           Create your support account
         </p>
-
-        {message && (
-          <p className="mb-4 rounded-lg bg-green-100 p-3 text-sm text-green-700">
-            {message}
-          </p>
-        )}
 
         {error && (
           <p className="mb-4 rounded-lg bg-red-100 p-3 text-sm text-red-700">
@@ -131,7 +128,7 @@ function Register() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:opacity-60"
           >
             {loading ? "Creating Account..." : "Create Account"}
           </button>
