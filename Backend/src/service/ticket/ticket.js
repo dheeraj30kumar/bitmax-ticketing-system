@@ -22,6 +22,18 @@ const ALLOWED_STATUSES = [
     "reopened"
 ];
 
+// RUN NON-ESSENTIAL TASKS IN BACKGROUND
+const runInBackground = (task, label) => {
+    setImmediate(() => {
+        Promise.resolve()
+            .then(task)
+            .catch((error) => {
+                console.error(`${label} failed:`, error.message);
+            });
+    });
+};
+
+
 // COMMON VALIDATION HELPERS
 const validateObjectId = (id, fieldName = "ID") => {
     if (!id || !mongoose.Types.ObjectId.isValid(id)) {
@@ -76,14 +88,23 @@ const validateCategory = async (categoryId) => {
 
 
 // CREATE TICKET
+
+// CREATE TICKET
 export const createTicket = async (data, user) => {
+    const startTime = Date.now();
+
     if (!data || typeof data !== "object" || Array.isArray(data)) {
         const error = new Error("Invalid request payload");
         error.statusCode = 400;
         throw error;
     }
 
-    const { subject, description, priority = "medium", category } = data;
+    const {
+        subject,
+        description,
+        priority = "medium",
+        category
+    } = data;
 
     const cleanSubject = validateText(subject, "Subject", 200);
     const cleanDescription = validateText(description, "Description", 5000);
@@ -96,7 +117,7 @@ export const createTicket = async (data, user) => {
         1000 + Math.random() * 9000
     )}`;
 
-    // 1. Create ticket
+    // 1. CREATE TICKET
     const ticket = await Ticket.create({
         ticketNumber,
         subject: cleanSubject,
@@ -108,7 +129,7 @@ export const createTicket = async (data, user) => {
         status: "open"
     });
 
-    // 2. Create ticket activity
+    // 2. CREATE TICKET ACTIVITY
     await TicketActivity.create({
         ticketId: ticket._id,
         actorId: user._id,
@@ -125,17 +146,19 @@ export const createTicket = async (data, user) => {
         }
     });
 
-    // 3. Send ticket confirmation email
-    try {
-        const { default: sendEmail } = await import("../email/email.js");
-
-        const emailEvent = await EmailEvent.create({
-            ticketId: ticket._id,
-            direction: "outbound",
-            status: "pending"
-        });
+    // 3. SEND CONFIRMATION EMAIL IN BACKGROUND
+    runInBackground(async () => {
+        let emailEvent;
 
         try {
+            const { default: sendEmail } = await import("../email/email.js");
+
+            emailEvent = await EmailEvent.create({
+                ticketId: ticket._id,
+                direction: "outbound",
+                status: "pending"
+            });
+
             const emailContent = ticketCreatedTemplate(ticket);
 
             const result = await sendEmail({
@@ -151,22 +174,37 @@ export const createTicket = async (data, user) => {
                 processedAt: new Date()
             });
 
-            console.log("Ticket confirmation email sent:", ticket.ticketNumber);
+            console.log(
+                "Ticket confirmation email sent:",
+                ticket.ticketNumber
+            );
 
         } catch (emailError) {
-            await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                status: "failed",
-                error: emailError.message,
-                processedAt: new Date()
-            });
+            if (emailEvent) {
+                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+                    status: "failed",
+                    error: emailError.message,
+                    processedAt: new Date()
+                }).catch((updateError) => {
+                    console.error(
+                        "Email event update failed:",
+                        updateError.message
+                    );
+                });
+            }
 
-            console.error("Ticket confirmation email failed:", emailError.message);
+            console.error(
+                "Ticket confirmation email failed:",
+                emailError.message
+            );
         }
+    }, "Ticket confirmation email");
 
-    } catch (eventError) {
-        console.error("Email event logging failed:", eventError.message);
-    }
+    console.log(
+        `[TICKET TIMING] Ticket created in ${Date.now() - startTime}ms`
+    );
 
+    // 4. RETURN RESPONSE WITHOUT WAITING FOR EMAIL
     return {
         message: "Ticket created successfully",
         ticket
