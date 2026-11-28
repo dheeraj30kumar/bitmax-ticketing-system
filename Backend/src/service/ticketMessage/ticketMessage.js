@@ -1,17 +1,134 @@
 
 import mongoose from "mongoose";
+
 import TicketMessage from "../../modules/ticketMessage/ticketMessage.model.js";
 import Ticket from "../../modules/ticket/ticket.model.js";
-import ticketActivity from "../../modules/ticketActivity/ticketActivity.model.js";
+import TicketActivity from "../../modules/ticketActivity/ticketActivity.model.js";
 import EmailEvent from "../../modules/email/emailEvent.model.js";
+import User from "../../modules/user/user.model.js";
+
 import customerReplyTemplate from "../../templates/email/customerReply.template.js";
 import agentReplyTemplate from "../../templates/email/agentReply.template.js";
+
 import uploadFile, {
     deleteUploadedFile
 } from "../email/fileUpload.js";
+
 import { createNotification } from "../notification/notification.js";
 
-// Helper: Delete uploaded Cloudinary files
+// BACKGROUND TASK HANDLER
+const runInBackground = (task, label) => {
+    setImmediate(() => {
+        Promise.resolve()
+            .then(task)
+            .catch((error) => {
+                console.error(`${label} failed:`, error.message);
+            });
+    });
+};
+
+// SEND REPLY EMAIL IN BACKGROUND
+const sendReplyEmailInBackground = async (ticket, newMessage, user) => {
+    let recipientEmail;
+    let emailTemplate;
+
+    if (user.role === "customer") {
+        const agent = await User.findById(ticket.assignedTo);
+
+        if (!agent || !agent.isActive || !agent.email) {
+            return;
+        }
+
+        recipientEmail = agent.email;
+        emailTemplate = agentReplyTemplate;
+    } else {
+        recipientEmail = ticket.requesterEmail;
+        emailTemplate = customerReplyTemplate;
+    }
+
+    if (!recipientEmail) return;
+
+    const emailEvent = await EmailEvent.create({
+        ticketId: ticket._id,
+        messageId: newMessage._id,
+        direction: "outbound",
+        status: "pending"
+    });
+
+    try {
+        const { default: sendEmail } = await import("../email/email.js");
+
+        const emailContent = emailTemplate(
+            ticket,
+            newMessage,
+            user
+        );
+
+        const result = await sendEmail({
+            to: recipientEmail,
+            subject: emailContent.subject,
+            text: emailContent.text,
+            html: emailContent.html
+        });
+
+        await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+            providerMessageId: result.messageId,
+            status: "sent",
+            processedAt: new Date()
+        });
+
+        console.log("Reply email sent:", recipientEmail);
+
+    } catch (error) {
+        await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+            status: "failed",
+            error: error.message,
+            processedAt: new Date()
+        });
+
+        console.error("Reply email failed:", error.message);
+    }
+};
+
+// CREATE IN-APP NOTIFICATION IN BACKGROUND
+const createReplyNotification = async (ticket, user) => {
+    let recipientId = null;
+    let notificationTitle = "";
+    let notificationMessage = "";
+
+    if (user.role === "customer" && ticket.assignedTo) {
+        recipientId = ticket.assignedTo;
+        notificationTitle = "New Customer Reply";
+
+        notificationMessage =
+            `Customer replied to ticket ${ticket.ticketNumber}: ${ticket.subject}`;
+
+    } else if (
+        user.role === "agent" ||
+        user.role === "admin"
+    ) {
+        recipientId = ticket.requesterId;
+        notificationTitle = "New Ticket Reply";
+
+        notificationMessage =
+            `A support team member replied to your ticket ${ticket.ticketNumber}: ${ticket.subject}`;
+    }
+
+    if (
+        recipientId &&
+        recipientId.toString() !== user._id.toString()
+    ) {
+        await createNotification({
+            recipientId,
+            ticketId: ticket._id,
+            type: "ticket_reply",
+            title: notificationTitle,
+            message: notificationMessage
+        });
+    }
+};
+
+// HELPER: DELETE UPLOADED CLOUDINARY FILES
 const cleanupUploadedFiles = async (files) => {
     for (const file of files) {
         try {
@@ -19,10 +136,10 @@ const cleanupUploadedFiles = async (files) => {
                 file.publicId,
                 file.resourceType
             );
-        } catch (cleanupError) {
+        } catch (error) {
             console.error(
                 "Cloudinary cleanup failed:",
-                cleanupError.message
+                error.message
             );
         }
     }
@@ -30,31 +147,43 @@ const cleanupUploadedFiles = async (files) => {
 
 // CREATE TICKET MESSAGE
 export const createMessage = async (data, user, files = []) => {
+    const requestStarted = Date.now();
+
+    const logTime = (label, started) => {
+        console.log(
+            `[MESSAGE TIMING] ${label}: ${Date.now() - started} ms`
+        );
+    };
+
     const { ticketId, message, isInternal } = data;
 
-    // 1. Validate ticket ID
+    // 1. VALIDATE TICKET ID
     if (!ticketId || !mongoose.Types.ObjectId.isValid(ticketId)) {
         const error = new Error("Valid ticket ID is required");
         error.statusCode = 400;
         throw error;
     }
 
-    // 2. Validate message
+    // 2. VALIDATE MESSAGE
     if (!message || typeof message !== "string" || !message.trim()) {
         const error = new Error("Message is required");
         error.statusCode = 400;
         throw error;
     }
 
-    // 3. Validate attachment count
+    // 3. VALIDATE ATTACHMENTS
     if (!Array.isArray(files) || files.length > 5) {
         const error = new Error("Maximum 5 attachments are allowed");
         error.statusCode = 400;
         throw error;
     }
 
-    // 4. Find ticket
+    // 4. FIND TICKET
+    let started = Date.now();
+
     const ticket = await Ticket.findById(ticketId);
+
+    logTime("Ticket lookup", started);
 
     if (!ticket) {
         const error = new Error("Ticket not found");
@@ -62,7 +191,7 @@ export const createMessage = async (data, user, files = []) => {
         throw error;
     }
 
-    // 5. Check user permissions
+    // 5. CHECK USER PERMISSIONS
     const isOwner =
         ticket.requesterId.toString() === user._id.toString();
 
@@ -77,7 +206,7 @@ export const createMessage = async (data, user, files = []) => {
         throw error;
     }
 
-    // 6. Only agent and admin can create internal notes
+    // 6. CHECK INTERNAL NOTE PERMISSION
     const internalNote =
         isInternal === true || isInternal === "true";
 
@@ -85,12 +214,15 @@ export const createMessage = async (data, user, files = []) => {
         const error = new Error(
             "Only agents and admins can create internal notes"
         );
+
         error.statusCode = 403;
         throw error;
     }
 
-    // 7. Upload attachments to Cloudinary
+    // 7. UPLOAD ATTACHMENTS
     const uploadedAttachments = [];
+
+    started = Date.now();
 
     try {
         for (const file of files) {
@@ -103,13 +235,16 @@ export const createMessage = async (data, user, files = []) => {
             uploadedAttachments.push(uploadedFile);
         }
     } catch (error) {
-        // Remove files uploaded before a later upload failed
         await cleanupUploadedFiles(uploadedAttachments);
         throw error;
     }
 
-    // 8. Create ticket message
+    logTime("Attachment uploads", started);
+
+    // 8. CREATE MESSAGE
     let newMessage;
+
+    started = Date.now();
 
     try {
         newMessage = await TicketMessage.create({
@@ -120,7 +255,6 @@ export const createMessage = async (data, user, files = []) => {
             type: internalNote ? "internal" : "public",
             body: message.trim(),
 
-            // Store only fields defined in the attachment schema
             attachments: uploadedAttachments.map((file) => ({
                 fileName: file.fileName,
                 fileUrl: file.fileUrl,
@@ -130,18 +264,27 @@ export const createMessage = async (data, user, files = []) => {
 
             source: "web"
         });
+
     } catch (error) {
-        // Remove uploaded files if message creation fails
         await cleanupUploadedFiles(uploadedAttachments);
         throw error;
     }
 
-    // 9. Update ticket last message time
+    logTime("Message database creation", started);
+
+    // 9. UPDATE TICKET
+    started = Date.now();
+
     ticket.lastMessageAt = new Date();
+
     await ticket.save();
 
-    // 10. Create ticket activity
-    await ticketActivity.create({
+    logTime("Ticket save", started);
+
+    // 10. CREATE TICKET ACTIVITY
+    started = Date.now();
+
+    await TicketActivity.create({
         ticketId: ticket._id,
         actorId: user._id,
 
@@ -162,167 +305,32 @@ export const createMessage = async (data, user, files = []) => {
             attachmentCount: uploadedAttachments.length
         }
     });
-    // 10.1 CREATE IN-APP NOTIFICATION FOR PUBLIC REPLIES
-if (!internalNote) {
-    try {
-        let recipientId = null;
-        let notificationTitle = "";
-        let notificationMessage = "";
 
-        if (user.role === "customer" && ticket.assignedTo) {
-            // Notify assigned agent about customer reply
-            recipientId = ticket.assignedTo;
-            notificationTitle = "New Customer Reply";
-            notificationMessage =
-                `Customer replied to ticket ${ticket.ticketNumber}: ${ticket.subject}`;
-        } else if (
-            user.role === "agent" ||
-            user.role === "admin"
-        ) {
-            // Notify customer about agent/admin reply
-            recipientId = ticket.requesterId;
-            notificationTitle = "New Ticket Reply";
-            notificationMessage =
-                `A support team member replied to your ticket ${ticket.ticketNumber}: ${ticket.subject}`;
-        }
+    logTime("Activity creation", started);
 
-        // Avoid notifying the sender
-        if (
-            recipientId &&
-            recipientId.toString() !== user._id.toString()
-        ) {
-            await createNotification({
-                recipientId,
-                ticketId: ticket._id,
-                type: "ticket_reply",
-                title: notificationTitle,
-                message: notificationMessage
-            });
-        }
-    } catch (notificationError) {
-        console.error(
-            "Ticket reply notification failed:",
-            notificationError.message
+    // 11. BACKGROUND NOTIFICATION
+    if (!internalNote) {
+        runInBackground(
+            () => createReplyNotification(ticket, user),
+            "Ticket reply notification"
         );
     }
-}
-// 10.2 SEND EMAIL TO ASSIGNED AGENT FOR CUSTOMER REPLIES
-if (
-    !internalNote &&
-    user.role === "customer" &&
-    ticket.assignedTo
-) {
-    try {
-        const { default: sendEmail } = await import("../email/email.js");
 
-        const agent = await User.findById(ticket.assignedTo);
-
-        if (agent && agent.isActive && agent.email) {
-            const emailEvent = await EmailEvent.create({
-                ticketId: ticket._id,
-                messageId: newMessage._id,
-                direction: "outbound",
-                status: "pending"
-            });
-
-            try {
-                const emailContent = agentReplyTemplate(
-                    ticket,
-                    newMessage,
-                    user
-                );
-
-                const result = await sendEmail({
-                    to: agent.email,
-                    subject: emailContent.subject,
-                    text: emailContent.text,
-                    html: emailContent.html
-                });
-
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    providerMessageId: result.messageId,
-                    status: "sent",
-                    processedAt: new Date()
-                });
-
-                console.log("Customer reply email sent to agent:", agent.email);
-
-            } catch (emailError) {
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    status: "failed",
-                    error: emailError.message,
-                    processedAt: new Date()
-                });
-
-                console.error("Agent reply email failed:", emailError.message);
-            }
-        }
-    } catch (eventError) {
-        console.error("Agent reply email event logging failed:", eventError.message);
-    }
-}
-    // 11. Send email to customer for public agent/admin replies only
+    // 12. BACKGROUND EMAIL
     if (
         !internalNote &&
-        (user.role === "agent" || user.role === "admin")
+        ["customer", "agent", "admin"].includes(user.role)
     ) {
-        try {
-            const { default: sendEmail } = await import("../email/email.js");
-
-            const emailEvent = await EmailEvent.create({
-                ticketId: ticket._id,
-                messageId: newMessage._id,
-                direction: "outbound",
-                status: "pending"
-            });
-
-            try {
-                const emailContent = customerReplyTemplate(
-                    ticket,
-                    newMessage,
-                    user
-                );
-
-                const result = await sendEmail({
-                    to: ticket.requesterEmail,
-                    subject: emailContent.subject,
-                    text: emailContent.text,
-                    html: emailContent.html
-                });
-
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    providerMessageId: result.messageId,
-                    status: "sent",
-                    processedAt: new Date()
-                });
-
-                console.log(
-                    "Customer reply email sent:",
-                    ticket.requesterEmail
-                );
-            } catch (emailError) {
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    status: "failed",
-                    error: emailError.message,
-                    processedAt: new Date()
-                });
-
-                console.error(
-                    "Customer reply email failed:",
-                    emailError.message
-                );
-            }
-        } catch (eventError) {
-            console.error(
-                "Customer reply email event logging failed:",
-                eventError.message
-            );
-        }
+        runInBackground(
+            () => sendReplyEmailInBackground(ticket, newMessage, user),
+            "Reply email"
+        );
     }
+
+    logTime("Total message service time", requestStarted);
 
     return newMessage;
 };
-
 
 // GET TICKET MESSAGES
 export const getTicketMessages = async (ticketId, user) => {
@@ -355,7 +363,6 @@ export const getTicketMessages = async (ticketId, user) => {
         throw error;
     }
 
-    // Customers can only see public messages
     const filter = { ticketId };
 
     if (user.role === "customer") {
