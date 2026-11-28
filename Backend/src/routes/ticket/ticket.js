@@ -5,35 +5,82 @@ import authMiddleware from "../../middleware/auth.js";
 
 const router = express.Router();
 
-// Log ticket router requests
+// Request timing middleware
 router.use((req, res, next) => {
-    console.log("TICKET ROUTER HIT:", req.method, req.originalUrl);
+    const startTime = Date.now();
+
+    console.log(
+        `[TICKET REQUEST] ${req.method} ${req.originalUrl} started`
+    );
+
+    res.on("finish", () => {
+        console.log(
+            `[TICKET REQUEST] ${req.method} ${req.originalUrl} completed in ${Date.now() - startTime}ms | Status: ${res.statusCode}`
+        );
+    });
+
     next();
 });
 
-// All ticket routes require authentication
+// CREATE TICKET
+router.post(
+    "/",
+    authMiddleware,
+    ticketController.createTicket
+);
 
-// 1. Create ticket
-router.post("/", authMiddleware, ticketController.createTicket);
+// GET ALL TICKETS
+router.get(
+    "/",
+    authMiddleware,
+    ticketController.getAllTickets
+);
 
-// 2. Get all tickets
-router.get("/", authMiddleware, ticketController.getAllTickets);
+// TICKET LIFECYCLE
+router.patch(
+    "/:id/resolve",
+    authMiddleware,
+    ticketController.resolveTicket
+);
 
-// 3. Dedicated ticket lifecycle routes
-router.patch("/:id/resolve", authMiddleware, ticketController.resolveTicket);
-router.patch("/:id/reopen", authMiddleware, ticketController.reopenTicket);
-router.patch("/:id/close", authMiddleware, ticketController.closeTicket);
+router.patch(
+    "/:id/reopen",
+    authMiddleware,
+    ticketController.reopenTicket
+);
 
-// 4. Assign ticket to agent
-router.patch("/:id/assign", authMiddleware, ticketController.assignTicket);
+router.patch(
+    "/:id/close",
+    authMiddleware,
+    ticketController.closeTicket
+);
 
-// 5. Update ticket status (existing generic endpoint)
-router.patch("/:id/status", authMiddleware, ticketController.updateTicketStatus);
+// ASSIGN TICKET
+router.patch(
+    "/:id/assign",
+    authMiddleware,
+    ticketController.assignTicket
+);
 
-// 6. Update ticket
-router.put("/:id", authMiddleware, ticketController.updateTicket);
+// UPDATE TICKET STATUS
+router.patch(
+    "/:id/status",
+    authMiddleware,
+    ticketController.updateTicketStatus
+);
 
-// 7. Get ticket by ID
-router.get("/:id", authMiddleware, ticketController.getTicketById);
+// UPDATE TICKET DETAILS
+router.put(
+    "/:id",
+    authMiddleware,
+    ticketController.updateTicket
+);
+
+// GET TICKET BY ID
+router.get(
+    "/:id",
+    authMiddleware,
+    ticketController.getTicketById
+);
 
 export default router;

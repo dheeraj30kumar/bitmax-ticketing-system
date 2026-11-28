@@ -376,7 +376,11 @@ export const updateTicket = async (ticketId, data, user) => {
 
 
 // ASSIGN TICKET
+
+// ASSIGN TICKET
 export const assignTicket = async (ticketId, agentId, user) => {
+    const startTime = Date.now();
+
     if (user.role !== "admin") {
         const error = new Error("Only admin can assign tickets");
         error.statusCode = 403;
@@ -386,19 +390,21 @@ export const assignTicket = async (ticketId, agentId, user) => {
     validateObjectId(ticketId, "ticket ID");
     validateObjectId(agentId, "agent ID");
 
-    const agent = await User.findOne({
-        _id: agentId,
-        role: "agent",
-        isActive: true
-    });
+    const [agent, ticket] = await Promise.all([
+        User.findOne({
+            _id: agentId,
+            role: "agent",
+            isActive: true
+        }).select("name email"),
+
+        Ticket.findById(ticketId)
+    ]);
 
     if (!agent) {
         const error = new Error("Active agent not found");
         error.statusCode = 404;
         throw error;
     }
-
-    const ticket = await Ticket.findById(ticketId);
 
     if (!ticket) {
         const error = new Error("Ticket not found");
@@ -436,33 +442,31 @@ export const assignTicket = async (ticketId, agentId, user) => {
             assignedAgentEmail: agent.email
         }
     });
-    // CREATE IN-APP NOTIFICATION FOR ASSIGNED AGENT
-try {
-    await createNotification({
-        recipientId: agent._id,
-        ticketId: ticket._id,
-        type: "ticket_assigned",
-        title: "New Ticket Assigned",
-        message: `Ticket ${ticket.ticketNumber} - ${ticket.subject} has been assigned to you.`
-    });
-} catch (notificationError) {
-    console.error(
-        "Ticket assignment notification failed:",
-        notificationError.message
-    );
-}
 
-    // Send assignment notification email
-    try {
-        const { default: sendEmail } = await import("../email/email.js");
-
-        const emailEvent = await EmailEvent.create({
+    // IN-APP NOTIFICATION IN BACKGROUND
+    runInBackground(async () => {
+        await createNotification({
+            recipientId: agent._id,
             ticketId: ticket._id,
-            direction: "outbound",
-            status: "pending"
+            type: "ticket_assigned",
+            title: "New Ticket Assigned",
+            message: `Ticket ${ticket.ticketNumber} - ${ticket.subject} has been assigned to you.`
         });
+    }, "Ticket assignment notification");
+
+    // EMAIL IN BACKGROUND
+    runInBackground(async () => {
+        let emailEvent;
 
         try {
+            const { default: sendEmail } = await import("../email/email.js");
+
+            emailEvent = await EmailEvent.create({
+                ticketId: ticket._id,
+                direction: "outbound",
+                status: "pending"
+            });
+
             const emailContent = ticketAssignedTemplate(ticket, agent);
 
             const result = await sendEmail({
@@ -478,28 +482,36 @@ try {
                 processedAt: new Date()
             });
 
-            console.log("Ticket assignment email sent to:", agent.email);
+            console.log("Ticket assignment email sent:", agent.email);
 
-        } catch (emailError) {
-            await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                status: "failed",
-                error: emailError.message,
-                processedAt: new Date()
-            });
+        } catch (error) {
+            if (emailEvent) {
+                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+                    status: "failed",
+                    error: error.message,
+                    processedAt: new Date()
+                }).catch(() => {});
+            }
 
-            console.error("Assignment email failed:", emailError.message);
+            console.error("Assignment email failed:", error.message);
         }
+    }, "Ticket assignment email");
 
-    } catch (eventError) {
-        console.error("Assignment email event logging failed:", eventError.message);
-    }
+    console.log(
+        `[ASSIGN TIMING] Ticket assigned in ${Date.now() - startTime}ms`
+    );
 
     return ticket;
 };
 
 
+
+// UPDATE TICKET STATUS
+
 // UPDATE TICKET STATUS
 export const updateTicketStatus = async (ticketId, status, user) => {
+    const startTime = Date.now();
+
     validateObjectId(ticketId, "ticket ID");
 
     if (
@@ -568,43 +580,39 @@ export const updateTicketStatus = async (ticketId, status, user) => {
             ticketNumber: ticket.ticketNumber
         }
     });
-    // CREATE IN-APP NOTIFICATION FOR TICKET REQUESTER
-try {
-    const notificationType =
-        status === "resolved" ||
-        status === "closed" ||
-        status === "reopened"
-            ? `ticket_${status}`
-            : "status_changed";
 
-    await createNotification({
-        recipientId: ticket.requesterId,
-        ticketId: ticket._id,
-        type: notificationType,
-        title: "Ticket Status Updated",
-        message: `Your ticket ${ticket.ticketNumber} status changed from ${oldStatus} to ${status}.`
-    });
-} catch (notificationError) {
-    console.error(
-        "Ticket status notification failed:",
-        notificationError.message
-    );
-}
+    // IN-APP NOTIFICATION IN BACKGROUND
+    runInBackground(async () => {
+        const notificationType =
+            ["resolved", "closed", "reopened"].includes(status)
+                ? `ticket_${status}`
+                : "status_changed";
 
-    // Send customer status notification
+        await createNotification({
+            recipientId: ticket.requesterId,
+            ticketId: ticket._id,
+            type: notificationType,
+            title: "Ticket Status Updated",
+            message: `Your ticket ${ticket.ticketNumber} status changed from ${oldStatus} to ${status}.`
+        });
+    }, "Ticket status notification");
+
+    // EMAIL IN BACKGROUND
     const emailStatuses = ["resolved", "closed", "reopened"];
 
     if (emailStatuses.includes(status)) {
-        try {
-            const { default: sendEmail } = await import("../email/email.js");
-
-            const emailEvent = await EmailEvent.create({
-                ticketId: ticket._id,
-                direction: "outbound",
-                status: "pending"
-            });
+        runInBackground(async () => {
+            let emailEvent;
 
             try {
+                const { default: sendEmail } = await import("../email/email.js");
+
+                emailEvent = await EmailEvent.create({
+                    ticketId: ticket._id,
+                    direction: "outbound",
+                    status: "pending"
+                });
+
                 const emailContent = ticketStatusTemplate(
                     ticket,
                     oldStatus,
@@ -629,20 +637,23 @@ try {
                     ticket.requesterEmail
                 );
 
-            } catch (emailError) {
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    status: "failed",
-                    error: emailError.message,
-                    processedAt: new Date()
-                });
+            } catch (error) {
+                if (emailEvent) {
+                    await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+                        status: "failed",
+                        error: error.message,
+                        processedAt: new Date()
+                    }).catch(() => {});
+                }
 
-                console.error("Ticket status email failed:", emailError.message);
+                console.error("Ticket status email failed:", error.message);
             }
-
-        } catch (eventError) {
-            console.error("Ticket status email event logging failed:", eventError.message);
-        }
+        }, "Ticket status email");
     }
+
+    console.log(
+        `[STATUS TIMING] Ticket status updated in ${Date.now() - startTime}ms`
+    );
 
     return ticket;
 };
