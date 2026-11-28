@@ -9,13 +9,16 @@ const API = axios.create({
   },
 });
 
-// Add JWT access token to requests
+// Attach JWT access token to every request
 API.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem("accessToken");
 
     if (token) {
+      config.headers = config.headers || {};
       config.headers.Authorization = `Bearer ${token}`;
+    } else if (config.headers?.Authorization) {
+      delete config.headers.Authorization;
     }
 
     return config;

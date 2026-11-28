@@ -1,41 +1,63 @@
+
 import { Bell, Search, UserCircle, LogOut } from "lucide-react";
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+
 import { logout } from "../../features/auth/authSlice";
-import { getUnreadNotificationCount } from "../../features/notifications/notificationService";
+import {
+  getUnreadNotificationCount,
+} from "../../features/notifications/notificationService";
+
+import {
+  setUnreadCount,
+  clearNotifications,
+} from "../../features/notifications/notificationSlice";
 
 function Navbar() {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
   const user = useSelector((state) => state.auth.user);
-  const [unreadCount, setUnreadCount] = useState(0);
-
-  const fetchUnreadCount = async () => {
-    try {
-      const response = await getUnreadNotificationCount();
-
-      const count =
-        response?.data?.unreadCount ??
-        response?.data?.count ??
-        response?.unreadCount ??
-        response?.count ??
-        (typeof response?.data === "number" ? response.data : 0);
-
-      setUnreadCount(count);
-    } catch (error) {
-      console.error("Failed to fetch unread notifications:", error);
-    }
-  };
+  const unreadCount = useSelector(
+    (state) => state.notifications.unreadCount
+  );
 
   useEffect(() => {
+    let isMounted = true;
+
+    const fetchUnreadCount = async () => {
+      try {
+        const response = await getUnreadNotificationCount();
+
+        const count =
+          response?.data?.unreadCount ??
+          response?.data?.count ??
+          response?.unreadCount ??
+          response?.count ??
+          (typeof response?.data === "number" ? response.data : 0);
+
+        if (isMounted) {
+          dispatch(setUnreadCount(Number(count) || 0));
+        }
+      } catch (error) {
+        console.error("Failed to fetch unread notifications:", error);
+      }
+    };
+
     fetchUnreadCount();
-  }, []);
+
+    return () => {
+      isMounted = false;
+    };
+  }, [dispatch]);
 
   const handleLogout = () => {
     localStorage.removeItem("accessToken");
+
     dispatch(logout());
+    dispatch(clearNotifications());
+
     navigate("/login", { replace: true });
   };
 
@@ -59,8 +81,10 @@ function Navbar() {
       <div className="flex items-center gap-6">
         {/* Notifications */}
         <button
+          type="button"
           onClick={() => navigate("/notifications")}
           title="Notifications"
+          aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
           className="relative text-slate-500 transition hover:text-blue-600"
         >
           <Bell size={22} />
@@ -89,6 +113,7 @@ function Navbar() {
 
         {/* Logout */}
         <button
+          type="button"
           onClick={handleLogout}
           className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
         >

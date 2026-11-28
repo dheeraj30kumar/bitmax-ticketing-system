@@ -1,3 +1,4 @@
+
 import {
   LayoutDashboard,
   Ticket,
@@ -10,7 +11,9 @@ import {
 
 import { NavLink, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
+
 import { logout } from "../../features/auth/authSlice";
+import { clearNotifications } from "../../features/notifications/notificationSlice";
 
 const menuItems = [
   { name: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
@@ -26,7 +29,10 @@ function Sidebar() {
 
   const handleLogout = () => {
     localStorage.removeItem("accessToken");
+
     dispatch(logout());
+    dispatch(clearNotifications());
+
     navigate("/login", { replace: true });
   };
 
@@ -79,18 +85,18 @@ function Sidebar() {
       {/* Bottom Actions */}
       <div className="space-y-2 border-t border-slate-200 p-4">
         <NavLink
-  to="/settings"
-  className={({ isActive }) =>
-    `flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
-      isActive
-        ? "bg-blue-50 text-blue-600"
-        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-    }`
-  }
->
-  <Settings size={19} />
-  Settings
-</NavLink>
+          to="/settings"
+          className={({ isActive }) =>
+            `flex w-full items-center gap-3 rounded-lg px-3 py-3 text-sm font-medium transition ${
+              isActive
+                ? "bg-blue-50 text-blue-600"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`
+          }
+        >
+          <Settings size={19} />
+          Settings
+        </NavLink>
 
         <button
           type="button"

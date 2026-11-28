@@ -1,4 +1,6 @@
+
 import { useEffect, useState } from "react";
+import { useSelector } from "react-redux";
 import {
   Plus,
   Pencil,
@@ -6,6 +8,12 @@ import {
   X,
   Tags,
   RefreshCw,
+  Search,
+  CheckCircle2,
+  XCircle,
+  FolderOpen,
+  FolderCheck,
+  FolderX,
 } from "lucide-react";
 
 import MainLayout from "../../components/layout/MainLayout";
@@ -15,8 +23,6 @@ import {
   updateCategory,
   deleteCategory,
 } from "../../features/categories/categoryService";
-
-import { useSelector } from "react-redux";
 
 function CategoryManagement() {
   const user = useSelector((state) => state.auth.user);
@@ -29,6 +35,8 @@ function CategoryManagement() {
 
   const [showForm, setShowForm] = useState(false);
   const [editingCategory, setEditingCategory] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [updatingCategory, setUpdatingCategory] = useState(null);
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -36,6 +44,7 @@ function CategoryManagement() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
+  // FETCH CATEGORIES
   const fetchCategories = async () => {
     try {
       setLoading(true);
@@ -56,6 +65,7 @@ function CategoryManagement() {
     fetchCategories();
   }, []);
 
+  // RESET FORM
   const resetForm = () => {
     setName("");
     setDescription("");
@@ -63,6 +73,7 @@ function CategoryManagement() {
     setShowForm(false);
   };
 
+  // EDIT CATEGORY
   const handleEdit = (category) => {
     setEditingCategory(category);
     setName(category.name || "");
@@ -72,6 +83,7 @@ function CategoryManagement() {
     setSuccess("");
   };
 
+  // CREATE / UPDATE CATEGORY
   const handleSubmit = async (e) => {
     e.preventDefault();
 
@@ -81,6 +93,7 @@ function CategoryManagement() {
     }
 
     try {
+      setSubmitting(true);
       setError("");
       setSuccess("");
 
@@ -103,9 +116,12 @@ function CategoryManagement() {
       setError(
         err.response?.data?.message || "Something went wrong"
       );
+    } finally {
+      setSubmitting(false);
     }
   };
 
+  // DEACTIVATE CATEGORY
   const handleDeactivate = async (category) => {
     const confirmed = window.confirm(
       `Are you sure you want to deactivate "${category.name}"?`
@@ -114,6 +130,7 @@ function CategoryManagement() {
     if (!confirmed) return;
 
     try {
+      setUpdatingCategory(category._id);
       setError("");
       setSuccess("");
 
@@ -125,13 +142,18 @@ function CategoryManagement() {
       setError(
         err.response?.data?.message || "Failed to deactivate category"
       );
+    } finally {
+      setUpdatingCategory(null);
     }
   };
 
+  // FILTER CATEGORIES
   const filteredCategories = categories.filter((category) => {
+    const searchTerm = search.toLowerCase();
+
     const matchesSearch =
-      category.name.toLowerCase().includes(search.toLowerCase()) ||
-      category.description?.toLowerCase().includes(search.toLowerCase());
+      category.name?.toLowerCase().includes(searchTerm) ||
+      category.description?.toLowerCase().includes(searchTerm);
 
     const matchesStatus =
       statusFilter === "all" ||
@@ -150,135 +172,232 @@ function CategoryManagement() {
   return (
     <MainLayout>
       <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+
+        {/* PAGE HEADER */}
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-slate-800">
+            <div className="flex items-center gap-2 text-sm text-slate-500">
+              <Tags size={16} />
+              <span>Administration</span>
+              <span>/</span>
+              <span className="text-blue-600">Categories</span>
+            </div>
+
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-800">
               Category Management
             </h1>
+
             <p className="mt-1 text-sm text-slate-500">
-              Manage ticket categories and their descriptions
+              Organize and manage ticket categories.
             </p>
           </div>
 
-          {isAdmin && (
+          <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                resetForm();
-                setShowForm(true);
-                setError("");
-                setSuccess("");
-              }}
-              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700"
+              type="button"
+              onClick={fetchCategories}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50"
             >
-              <Plus size={18} />
-              Add Category
+              <RefreshCw
+                size={16}
+                className={loading ? "animate-spin" : ""}
+              />
+              Refresh
             </button>
-          )}
+
+            
+{isAdmin && (
+  <button
+    type="button"
+    onClick={() => {
+      if (showForm) {
+        resetForm();
+      } else {
+        resetForm();
+        setShowForm(true);
+        setError("");
+        setSuccess("");
+      }
+    }}
+    className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition ${
+      showForm
+        ? "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+        : "bg-blue-600 text-white hover:bg-blue-700"
+    }`}
+  >
+    {showForm ? <X size={17} /> : <Plus size={17} />}
+    {showForm ? "Close Form" : "Add Category"}
+  </button>
+)}
+
+          </div>
         </div>
 
-        {/* Messages */}
+        {/* MESSAGES */}
         {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <XCircle size={17} className="mt-0.5 shrink-0" />
             {error}
           </div>
         )}
 
         {success && (
-          <div className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+          <div className="flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
+            <CheckCircle2 size={17} className="mt-0.5 shrink-0" />
             {success}
           </div>
         )}
 
-        {/* Summary Cards */}
+        {/* SUMMARY CARDS */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
-              <p className="text-sm text-slate-500">Total Categories</p>
-              <Tags className="text-blue-600" size={21} />
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Total Categories
+                </p>
+                <h2 className="mt-2 text-2xl font-bold text-slate-800">
+                  {categories.length}
+                </h2>
+              </div>
+
+              <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
+                <FolderOpen size={22} />
+              </div>
             </div>
-            <h2 className="mt-3 text-2xl font-bold text-slate-800">
-              {categories.length}
-            </h2>
+
+            <p className="mt-3 text-xs text-slate-400">
+              All registered categories
+            </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-sm text-slate-500">Active Categories</p>
-            <h2 className="mt-3 text-2xl font-bold text-green-600">
-              {activeCount}
-            </h2>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Active Categories
+                </p>
+                <h2 className="mt-2 text-2xl font-bold text-green-600">
+                  {activeCount}
+                </h2>
+              </div>
+
+              <div className="rounded-xl bg-green-50 p-3 text-green-600">
+                <FolderCheck size={22} />
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs text-slate-400">
+              Currently available for tickets
+            </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5">
-            <p className="text-sm text-slate-500">Inactive Categories</p>
-            <h2 className="mt-3 text-2xl font-bold text-red-600">
-              {inactiveCount}
-            </h2>
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-slate-500">
+                  Inactive Categories
+                </p>
+                <h2 className="mt-2 text-2xl font-bold text-red-600">
+                  {inactiveCount}
+                </h2>
+              </div>
+
+              <div className="rounded-xl bg-red-50 p-3 text-red-600">
+                <FolderX size={22} />
+              </div>
+            </div>
+
+            <p className="mt-3 text-xs text-slate-400">
+              Deactivated categories
+            </p>
           </div>
         </div>
 
-        {/* Category Form */}
+        {/* CATEGORY FORM */}
         {showForm && isAdmin && (
-          <div className="rounded-xl border border-slate-200 bg-white p-6">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-slate-800">
-                {editingCategory ? "Edit Category" : "Create Category"}
-              </h2>
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-slate-800">
+                  {editingCategory ? "Edit Category" : "Create Category"}
+                </h2>
+
+                <p className="mt-1 text-xs text-slate-500">
+                  {editingCategory
+                    ? "Update the category information."
+                    : "Add a new category for ticket classification."}
+                </p>
+              </div>
 
               <button
+                type="button"
                 onClick={resetForm}
-                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
+                className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close form"
               >
-                <X size={20} />
+                <X size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-700">
-                  Category Name
-                </label>
+            <form onSubmit={handleSubmit} className="space-y-4 p-5">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={100}
-                  minLength={2}
-                  placeholder="Enter category name"
-                  required
-                  className="w-full rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-slate-700">
+                    Category Name
+                  </label>
+
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    maxLength={100}
+                    minLength={2}
+                    placeholder="Enter category name"
+                    required
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-slate-700">
+                    Description
+                  </label>
+
+                  <input
+                    type="text"
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    maxLength={500}
+                    placeholder="Enter category description"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
               </div>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-slate-700">
-                  Description
-                </label>
-
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  maxLength={500}
-                  rows={4}
-                  placeholder="Enter category description"
-                  className="w-full resize-none rounded-lg border border-slate-300 px-4 py-3 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div className="flex justify-end gap-3">
+              <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
                   onClick={resetForm}
-                  className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                  disabled={submitting}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+                  disabled={submitting}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
+                  {submitting && (
+                    <RefreshCw size={15} className="animate-spin" />
+                  )}
+
                   {editingCategory ? "Update Category" : "Create Category"}
                 </button>
               </div>
@@ -286,113 +405,186 @@ function CategoryManagement() {
           </div>
         )}
 
-        {/* Filters */}
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:flex-row">
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search categories..."
-            className="flex-1 rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
-          />
+        {/* SEARCH AND FILTERS */}
+        <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center">
+
+          <div className="relative flex-1">
+            <Search
+              size={17}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
+
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search categories..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm outline-none focus:border-blue-500"
+            className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-700 outline-none transition focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
           >
-            <option value="all">All Categories</option>
+            <option value="all">All Status</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
           </select>
 
           <button
-            onClick={fetchCategories}
-            className="flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50"
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setStatusFilter("all");
+            }}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
-            <RefreshCw size={16} />
-            Refresh
+            Clear Filters
           </button>
         </div>
 
-        {/* Categories Table */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-6 py-4">
-            <h2 className="font-semibold text-slate-800">
-              Categories ({filteredCategories.length})
-            </h2>
+        {/* CATEGORIES TABLE */}
+        <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+          <div className="flex flex-col gap-1 border-b border-slate-200 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-800">
+                All Categories
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Manage your ticket classification categories.
+              </p>
+            </div>
+
+            <span className="text-sm font-medium text-slate-500">
+              {filteredCategories.length} results
+            </span>
           </div>
 
           {loading ? (
-            <div className="p-10 text-center text-slate-500">
-              Loading categories...
+            <div className="flex flex-col items-center justify-center gap-3 py-16">
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-blue-100 border-t-blue-600" />
+              <p className="text-sm text-slate-500">
+                Loading categories...
+              </p>
             </div>
           ) : filteredCategories.length === 0 ? (
-            <div className="p-10 text-center text-slate-500">
-              No categories found.
+            <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+              <div className="rounded-full bg-slate-100 p-4 text-slate-400">
+                <Tags size={28} />
+              </div>
+
+              <h3 className="mt-4 font-semibold text-slate-700">
+                No categories found
+              </h3>
+
+              <p className="mt-1 text-sm text-slate-500">
+                Try changing your search or status filter.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+              <table className="w-full min-w-[750px] text-left text-sm">
+
+                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                   <tr>
                     <th className="px-6 py-4">Category</th>
-                    <th className="px-6 py-4">Description</th>
-                    <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4">Created</th>
+                    <th className="px-5 py-4">Description</th>
+                    <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Created</th>
                     {isAdmin && (
-                      <th className="px-6 py-4 text-right">Actions</th>
+                      <th className="px-5 py-4 text-right">Actions</th>
                     )}
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
                   {filteredCategories.map((category) => (
-                    <tr key={category._id} className="hover:bg-slate-50">
-                      <td className="px-6 py-4 font-medium text-slate-800">
-                        {category.name}
-                      </td>
-
-                      <td className="max-w-xs px-6 py-4 text-slate-500">
-                        {category.description || "No description"}
-                      </td>
-
+                    <tr
+                      key={category._id}
+                      className="transition hover:bg-slate-50/80"
+                    >
+                      {/* CATEGORY */}
                       <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+                            <Tags size={17} />
+                          </div>
+
+                          <span className="font-semibold text-slate-800">
+                            {category.name}
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* DESCRIPTION */}
+                      <td className="max-w-xs px-5 py-4">
+                        <p
+                          className="truncate text-slate-500"
+                          title={category.description || "No description"}
+                        >
+                          {category.description || "No description"}
+                        </p>
+                      </td>
+
+                      {/* STATUS */}
+                      <td className="px-5 py-4">
                         <span
-                          className={`rounded-full px-3 py-1 text-xs font-medium ${
+                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
                             category.isActive
-                              ? "bg-green-100 text-green-700"
-                              : "bg-red-100 text-red-700"
+                              ? "bg-green-50 text-green-700"
+                              : "bg-red-50 text-red-700"
                           }`}
                         >
+                          <span
+                            className={`h-1.5 w-1.5 rounded-full ${
+                              category.isActive
+                                ? "bg-green-500"
+                                : "bg-red-500"
+                            }`}
+                          />
                           {category.isActive ? "Active" : "Inactive"}
                         </span>
                       </td>
 
-                      <td className="px-6 py-4 text-slate-500">
+                      {/* CREATED DATE */}
+                      <td className="whitespace-nowrap px-5 py-4 text-slate-500">
                         {category.createdAt
                           ? new Date(category.createdAt).toLocaleDateString()
-                          : "-"}
+                          : "—"}
                       </td>
 
+                      {/* ACTIONS */}
                       {isAdmin && (
-                        <td className="px-6 py-4">
-                          <div className="flex justify-end gap-2">
+                        <td className="px-5 py-4">
+                          <div className="flex items-center justify-end gap-1.5">
                             <button
+                              type="button"
                               onClick={() => handleEdit(category)}
                               title="Edit category"
-                              className="rounded-lg p-2 text-blue-600 hover:bg-blue-50"
+                              className="rounded-lg p-2 text-blue-600 transition hover:bg-blue-50"
                             >
-                              <Pencil size={17} />
+                              <Pencil size={16} />
                             </button>
 
                             {category.isActive && (
                               <button
+                                type="button"
                                 onClick={() => handleDeactivate(category)}
+                                disabled={updatingCategory === category._id}
                                 title="Deactivate category"
-                                className="rounded-lg p-2 text-red-600 hover:bg-red-50"
+                                className="rounded-lg p-2 text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                <Trash2 size={17} />
+                                {updatingCategory === category._id ? (
+                                  <RefreshCw
+                                    size={16}
+                                    className="animate-spin"
+                                  />
+                                ) : (
+                                  <Trash2 size={16} />
+                                )}
                               </button>
                             )}
                           </div>
@@ -402,6 +594,22 @@ function CategoryManagement() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {!loading && filteredCategories.length > 0 && (
+            <div className="border-t border-slate-200 px-5 py-3">
+              <p className="text-xs text-slate-500">
+                Showing{" "}
+                <span className="font-semibold text-slate-700">
+                  {filteredCategories.length}
+                </span>{" "}
+                of{" "}
+                <span className="font-semibold text-slate-700">
+                  {categories.length}
+                </span>{" "}
+                categories
+              </p>
             </div>
           )}
         </div>

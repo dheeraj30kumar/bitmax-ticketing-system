@@ -1,7 +1,27 @@
-
 import { useEffect, useState } from "react";
 import { useSelector } from "react-redux";
 import { Link, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Ticket,
+  Clock,
+  User,
+  Tag,
+  Calendar,
+  CheckCircle2,
+  RotateCcw,
+  XCircle,
+  Send,
+  Paperclip,
+  RefreshCw,
+  Activity,
+  MessageSquare,
+  ShieldCheck,
+  AlertCircle,
+  FileText,
+  UserRound,
+} from "lucide-react";
+
 import MainLayout from "../../components/layout/MainLayout";
 
 import {
@@ -17,6 +37,30 @@ import {
 } from "../../features/tickets/ticketService";
 
 import { getUsers } from "../../features/users/userService";
+
+const statusStyles = {
+  open: "bg-blue-50 text-blue-700 ring-blue-200",
+  pending: "bg-amber-50 text-amber-700 ring-amber-200",
+  "in-progress": "bg-violet-50 text-violet-700 ring-violet-200",
+  resolved: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  closed: "bg-gray-100 text-gray-600 ring-gray-200",
+  reopened: "bg-orange-50 text-orange-700 ring-orange-200",
+};
+
+const priorityStyles = {
+  low: "bg-slate-100 text-slate-600",
+  medium: "bg-blue-50 text-blue-700",
+  high: "bg-orange-50 text-orange-700",
+  urgent: "bg-red-50 text-red-700",
+};
+
+const formatLabel = (value = "") =>
+  value
+    .split("-")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+
+const formatDate = (date) => (date ? new Date(date).toLocaleString() : "N/A");
 
 function TicketDetails() {
   const { id } = useParams();
@@ -41,7 +85,7 @@ function TicketDetails() {
   const [assignmentMessage, setAssignmentMessage] = useState("");
   const [assignmentError, setAssignmentError] = useState("");
 
-  // TICKET MESSAGES
+  // MESSAGES
   const [messages, setMessages] = useState([]);
   const [loadingMessages, setLoadingMessages] = useState(true);
   const [messageText, setMessageText] = useState("");
@@ -49,41 +93,39 @@ function TicketDetails() {
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [isInternal, setIsInternal] = useState(false);
 
-  // TICKET ACTIVITIES
+  // ACTIVITIES
   const [activities, setActivities] = useState([]);
   const [loadingActivities, setLoadingActivities] = useState(true);
   const [activityError, setActivityError] = useState("");
   const [messageError, setMessageError] = useState("");
 
   // FETCH TICKET
-  useEffect(() => {
-    const fetchTicket = async () => {
-      try {
-        setLoading(true);
-        setError("");
+  const fetchTicket = async () => {
+    try {
+      setLoading(true);
+      setError("");
 
-        const response = await getTicketById(id);
+      const response = await getTicketById(id);
 
-        if (response.success) {
-          setTicket(response.ticket);
-          setSelectedPriority(response.ticket.priority);
-          setSelectedAgent(response.ticket.assignedTo?._id || "");
-        } else {
-          setError(response.message || "Failed to load ticket");
-        }
-      } catch (err) {
-        setError(
-          err.response?.data?.message || "Failed to load ticket details"
-        );
-      } finally {
-        setLoading(false);
+      if (response.success) {
+        setTicket(response.ticket);
+        setSelectedPriority(response.ticket.priority);
+        setSelectedAgent(response.ticket.assignedTo?._id || "");
+      } else {
+        setError(response.message || "Failed to load ticket");
       }
-    };
+    } catch (err) {
+      setError(err.response?.data?.message || "Failed to load ticket details");
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     fetchTicket();
   }, [id]);
 
-  // FETCH ACTIVE AGENTS
+  // FETCH AGENTS
   const fetchAgents = async () => {
     if (!isAdmin) return;
 
@@ -102,7 +144,7 @@ function TicketDetails() {
       }
     } catch (err) {
       setAssignmentError(
-        err.response?.data?.message || "Failed to load agents"
+        err.response?.data?.message || "Failed to load agents",
       );
     } finally {
       setLoadingAgents(false);
@@ -113,7 +155,7 @@ function TicketDetails() {
     fetchAgents();
   }, [isAdmin]);
 
-  // FETCH TICKET MESSAGES
+  // FETCH MESSAGES
   const fetchMessages = async () => {
     try {
       setLoadingMessages(true);
@@ -128,14 +170,14 @@ function TicketDetails() {
       }
     } catch (err) {
       setMessageError(
-        err.response?.data?.message || "Failed to load ticket messages"
+        err.response?.data?.message || "Failed to load ticket messages",
       );
     } finally {
       setLoadingMessages(false);
     }
   };
 
-  // FETCH TICKET ACTIVITIES
+  // FETCH ACTIVITIES
   const fetchActivities = async () => {
     try {
       setLoadingActivities(true);
@@ -147,12 +189,12 @@ function TicketDetails() {
         setActivities(response.activities || []);
       } else {
         setActivityError(
-          response.message || "Failed to load ticket activities"
+          response.message || "Failed to load ticket activities",
         );
       }
     } catch (err) {
       setActivityError(
-        err.response?.data?.message || "Failed to load ticket activities"
+        err.response?.data?.message || "Failed to load ticket activities",
       );
     } finally {
       setLoadingActivities(false);
@@ -164,7 +206,7 @@ function TicketDetails() {
     fetchActivities();
   }, [id]);
 
-  // ASSIGN TICKET
+  // ASSIGN AGENT
   const handleAssignAgent = async () => {
     if (!selectedAgent) {
       setAssignmentError("Please select an agent.");
@@ -181,62 +223,71 @@ function TicketDetails() {
       if (response.success) {
         setTicket(response.ticket);
         setSelectedAgent(response.ticket.assignedTo?._id || selectedAgent);
-
         setAssignmentMessage(
-          response.message || "Ticket assigned successfully!"
+          response.message || "Ticket assigned successfully!",
         );
-
         await fetchActivities();
       }
     } catch (err) {
       setAssignmentError(
-        err.response?.data?.message || "Failed to assign ticket"
+        err.response?.data?.message || "Failed to assign ticket",
       );
     } finally {
       setAssigning(false);
     }
   };
 
-  // SEND TICKET MESSAGE
-  const handleSendMessage = async (e) => {
-    e.preventDefault();
+  // SEND MESSAGE
+  
+const handleSendMessage = async (e) => {
+  e.preventDefault();
 
-    if (!messageText.trim()) return;
+  if (!messageText.trim()) return;
 
-    try {
-      setSendingMessage(true);
-      setMessageError("");
+  try {
+    setSendingMessage(true);
+    setMessageError("");
 
-      const formData = new FormData();
+    const formData = new FormData();
 
-      formData.append("ticketId", id);
-      formData.append("message", messageText);
-      formData.append("isInternal", isInternal ? "true" : "false");
+    formData.append("ticketId", id);
+    formData.append("message", messageText);
+    formData.append("isInternal", isInternal ? "true" : "false");
 
-      selectedFiles.forEach((file) => {
-        formData.append("attachments", file);
-      });
+    selectedFiles.forEach((file) => {
+      formData.append("attachments", file);
+    });
 
-      const response = await sendTicketMessage(formData);
+    // Measure API response time
+    const startTime = performance.now();
 
-      if (response.success) {
+    const response = await sendTicketMessage(formData);
+
+    console.log(
+      "Send message API time:",
+      (performance.now() - startTime).toFixed(0),
+      "ms"
+    );
+
+    if (response.success) {
+      if (response.data) {
         setMessages((prev) => [...prev, response.data]);
-
-        setMessageText("");
-        setSelectedFiles([]);
-        setIsInternal(false);
-        e.target.reset();
-
-        await fetchActivities();
       }
-    } catch (err) {
-      setMessageError(
-        err.response?.data?.message || "Failed to send message"
-      );
-    } finally {
-      setSendingMessage(false);
+
+      setMessageText("");
+      setSelectedFiles([]);
+      setIsInternal(false);
+      e.target.reset();
+
+      fetchActivities();
     }
-  };
+  } catch (err) {
+    setMessageError(err.response?.data?.message || "Failed to send message");
+  } finally {
+    setSendingMessage(false);
+  }
+};
+
 
   // UPDATE PRIORITY
   const handlePriorityUpdate = async () => {
@@ -250,15 +301,10 @@ function TicketDetails() {
       if (response.success) {
         setTicket(response.ticket);
         setSelectedPriority(response.ticket.priority);
-
         await fetchActivities();
-
-        alert("Ticket priority updated successfully!");
       }
     } catch (err) {
-      alert(
-        err.response?.data?.message || "Failed to update ticket priority"
-      );
+      alert(err.response?.data?.message || "Failed to update ticket priority");
     } finally {
       setUpdating(false);
     }
@@ -281,425 +327,592 @@ function TicketDetails() {
 
       if (response?.success) {
         setTicket(response.ticket);
-
         await fetchActivities();
-
-        alert(`Ticket ${action}d successfully!`);
       }
     } catch (err) {
-      alert(
-        err.response?.data?.message || `Failed to ${action} ticket`
-      );
+      alert(err.response?.data?.message || `Failed to ${action} ticket`);
     } finally {
       setUpdating(false);
     }
   };
 
+  if (loading) {
+    return (
+      <MainLayout>
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3">
+          <RefreshCw size={28} className="animate-spin text-blue-600" />
+          <p className="text-sm text-gray-500">Loading ticket details...</p>
+        </div>
+      </MainLayout>
+    );
+  }
+
+  if (error || !ticket) {
+    return (
+      <MainLayout>
+        <div className="rounded-2xl border border-red-100 bg-white p-10 text-center shadow-sm">
+          <AlertCircle size={36} className="mx-auto text-red-500" />
+          <h2 className="mt-3 text-lg font-semibold text-gray-900">
+            Unable to load ticket
+          </h2>
+          <p className="mt-2 text-sm text-red-500">
+            {error || "Ticket not found"}
+          </p>
+          <Link
+            to="/tickets"
+            className="mt-5 inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+          >
+            <ArrowLeft size={16} />
+            Back to Tickets
+          </Link>
+        </div>
+      </MainLayout>
+    );
+  }
+
   return (
     <MainLayout>
-      <div className="mx-auto max-w-4xl space-y-6">
-        <Link
-          to="/tickets"
-          className="text-sm text-blue-600 hover:underline"
-        >
-          ← Back to Tickets
-        </Link>
+      <div className="mx-auto max-w-7xl space-y-6">
+        {/* HEADER */}
+        <div>
+          <Link
+            to="/tickets"
+            className="inline-flex items-center gap-2 text-sm font-medium text-gray-500 transition hover:text-blue-600"
+          >
+            <ArrowLeft size={16} />
+            Back to Tickets
+          </Link>
 
-        <h1 className="text-2xl font-bold text-gray-800">
-          Ticket Details
-        </h1>
+          <div className="mt-4 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-blue-600">
+                  {ticket.ticketNumber}
+                </span>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset ${
+                    statusStyles[ticket.status] ||
+                    "bg-gray-100 text-gray-600 ring-gray-200"
+                  }`}
+                >
+                  {formatLabel(ticket.status)}
+                </span>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                    priorityStyles[ticket.priority] ||
+                    "bg-gray-100 text-gray-600"
+                  }`}
+                >
+                  {formatLabel(ticket.priority)} Priority
+                </span>
+              </div>
 
-        {ticket && (
-          <div className="flex flex-wrap gap-3">
-            {ticket.status !== "resolved" &&
-              ticket.status !== "closed" && (
+              <h1 className="mt-2 text-2xl font-bold tracking-tight text-gray-900">
+                {ticket.subject}
+              </h1>
+              <p className="mt-1 text-sm text-gray-500">
+                Ticket details and customer conversation
+              </p>
+            </div>
+
+            {/* STATUS ACTIONS */}
+            <div className="flex flex-wrap gap-2">
+              {ticket.status !== "resolved" && ticket.status !== "closed" && (
                 <button
                   onClick={() => handleStatusAction("resolve")}
                   disabled={updating}
-                  className="rounded-lg bg-green-600 px-4 py-2 text-sm text-white hover:bg-green-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-50"
                 >
-                  Resolve Ticket
+                  <CheckCircle2 size={16} />
+                  Resolve
                 </button>
               )}
 
-            {ticket.status === "resolved" && (
-              <button
-                onClick={() => handleStatusAction("reopen")}
-                disabled={updating}
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                Reopen Ticket
-              </button>
-            )}
+              {ticket.status === "resolved" && (
+                <button
+                  onClick={() => handleStatusAction("reopen")}
+                  disabled={updating}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <RotateCcw size={16} />
+                  Reopen
+                </button>
+              )}
 
-            {ticket.status !== "closed" && (
-              <button
-                onClick={() => handleStatusAction("close")}
-                disabled={updating}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                Close Ticket
-              </button>
-            )}
+              {ticket.status !== "closed" && (
+                <button
+                  onClick={() => handleStatusAction("close")}
+                  disabled={updating}
+                  className="inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50"
+                >
+                  <XCircle size={16} />
+                  Close
+                </button>
+              )}
+            </div>
           </div>
-        )}
+        </div>
 
-        {/* TICKET INFORMATION */}
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          {loading ? (
-            <p className="text-center text-gray-500">
-              Loading ticket details...
-            </p>
-          ) : error ? (
-            <p className="text-center text-red-500">{error}</p>
-          ) : ticket ? (
-            <div className="space-y-5">
-              <div>
-                <p className="text-sm text-gray-500">Ticket Number</p>
-                <p className="font-semibold text-gray-800">
-                  {ticket.ticketNumber}
-                </p>
+        {/* MAIN LAYOUT */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          {/* LEFT COLUMN */}
+          <div className="space-y-6 xl:col-span-2">
+            {/* TICKET INFORMATION */}
+            <section className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
+              <div className="mb-5 flex items-center gap-3 border-b border-gray-100 pb-4">
+                <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
+                  <Ticket size={20} />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-gray-900">
+                    Ticket Information
+                  </h2>
+                  <p className="text-xs text-gray-500">
+                    Overview of this support request
+                  </p>
+                </div>
               </div>
 
               <div>
-                <p className="text-sm text-gray-500">Subject</p>
-                <p className="font-semibold text-gray-800">
-                  {ticket.subject}
+                <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  Description
                 </p>
-              </div>
-
-              <div>
-                <p className="text-sm text-gray-500">Description</p>
-                <p className="whitespace-pre-wrap text-gray-700">
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-gray-700">
                   {ticket.description}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-                <div>
-                  <p className="text-sm text-gray-500">Status</p>
-                  <p className="font-medium capitalize text-gray-800">
-                    {ticket.status}
-                  </p>
-                </div>
-
-                <div>
-                  <p className="text-sm text-gray-500">Priority</p>
-
-                  <div className="mt-2 flex items-center gap-3">
-                    <select
-                      value={selectedPriority}
-                      onChange={(e) =>
-                        setSelectedPriority(e.target.value)
-                      }
-                      className="rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
-                    </select>
-
-                    <button
-                      onClick={handlePriorityUpdate}
-                      disabled={
-                        updating ||
-                        selectedPriority === ticket.priority
-                      }
-                      className="rounded-lg bg-blue-600 px-4 py-2 text-sm text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      {updating ? "Saving..." : "Save"}
-                    </button>
+              <div className="mt-6 grid grid-cols-1 gap-5 border-t border-gray-100 pt-5 sm:grid-cols-2">
+                <div className="flex items-start gap-3">
+                  <div className="rounded-lg bg-gray-50 p-2 text-gray-500">
+                    <Tag size={17} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Category</p>
+                    <p className="mt-1 text-sm font-semibold text-gray-800">
+                      {ticket.category?.name || "N/A"}
+                    </p>
                   </div>
                 </div>
 
-                <div>
-                  <p className="text-sm text-gray-500">Category</p>
-                  <p className="font-medium text-gray-800">
-                    {ticket.category?.name || "N/A"}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="rounded-lg bg-gray-50 p-2 text-gray-500">
+                    <Calendar size={17} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Created At</p>
+                    <p className="mt-1 text-sm font-semibold text-gray-800">
+                      {formatDate(ticket.createdAt)}
+                    </p>
+                  </div>
                 </div>
 
-                <div>
-                  <p className="text-sm text-gray-500">Assigned Agent</p>
-
-                  <p className="font-medium text-gray-800">
-                    {ticket.assignedTo?.name ||
-                      ticket.assignedTo?.email ||
-                      "Not Assigned"}
-                  </p>
+                <div className="flex items-start gap-3">
+                  <div className="rounded-lg bg-gray-50 p-2 text-gray-500">
+                    <User size={17} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Assigned Agent</p>
+                    <p className="mt-1 text-sm font-semibold text-gray-800">
+                      {ticket.assignedTo?.name ||
+                        ticket.assignedTo?.email ||
+                        "Not Assigned"}
+                    </p>
+                  </div>
                 </div>
 
-                {/* ADMIN AGENT ASSIGNMENT */}
-                {isAdmin && (
-                  <div className="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-4">
-                    <h3 className="mb-3 font-semibold text-gray-800">
-                      Assign / Change Agent
-                    </h3>
+                <div className="flex items-start gap-3">
+                  <div className="rounded-lg bg-gray-50 p-2 text-gray-500">
+                    <Clock size={17} />
+                  </div>
+                  <div>
+                    <p className="text-xs text-gray-400">Last Updated</p>
+                    <p className="mt-1 text-sm font-semibold text-gray-800">
+                      {formatDate(ticket.updatedAt)}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
 
-                    <div className="flex flex-col gap-3 sm:flex-row">
-                      <select
-                        value={selectedAgent}
-                        onChange={(e) =>
-                          setSelectedAgent(e.target.value)
-                        }
-                        disabled={loadingAgents || assigning}
-                        className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500"
-                      >
-                        <option value="">
-                          {loadingAgents
-                            ? "Loading agents..."
-                            : "Select an agent"}
-                        </option>
+            {/* CONVERSATION */}
+            <section className="overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-sm">
+              <div className="flex items-center justify-between border-b border-gray-100 p-5 sm:p-6">
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-600">
+                    <MessageSquare size={20} />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold text-gray-900">
+                      Ticket Conversation
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      {messages.length} message(s)
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={fetchMessages}
+                  disabled={loadingMessages}
+                  className="rounded-lg border border-gray-200 p-2 text-gray-500 transition hover:bg-gray-50"
+                  title="Refresh messages"
+                >
+                  <RefreshCw
+                    size={16}
+                    className={loadingMessages ? "animate-spin" : ""}
+                  />
+                </button>
+              </div>
 
-                        {agents.map((agent) => (
-                          <option key={agent._id} value={agent._id}>
-                            {agent.name} ({agent.email})
-                          </option>
-                        ))}
-                      </select>
+              <div className="max-h-[600px] space-y-4 overflow-y-auto bg-gray-50/60 p-4 sm:p-6">
+                {loadingMessages ? (
+                  <p className="py-8 text-center text-sm text-gray-500">
+                    Loading messages...
+                  </p>
+                ) : messageError ? (
+                  <p className="py-8 text-center text-sm text-red-500">
+                    {messageError}
+                  </p>
+                ) : messages.length === 0 ? (
+                  <div className="py-10 text-center">
+                    <MessageSquare
+                      size={32}
+                      className="mx-auto text-gray-300"
+                    />
+                    <p className="mt-3 text-sm text-gray-500">
+                      No messages yet. Start the conversation.
+                    </p>
+                  </div>
+                ) : (
+                  messages.map((message) => (
+                    <div
+                      key={message._id}
+                      className={`rounded-xl border p-4 shadow-sm ${
+                        message.type === "internal"
+                          ? "border-amber-200 bg-amber-50/70"
+                          : "border-gray-100 bg-white"
+                      }`}
+                    >
+                      <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <div className="rounded-full bg-blue-50 p-2 text-blue-600">
+                            <UserRound size={16} />
+                          </div>
+                          <div>
+                            <p className="text-sm font-semibold text-gray-900">
+                              {message.senderId?.name ||
+                                message.senderEmail ||
+                                "Unknown User"}
+                            </p>
+                            <p className="text-xs capitalize text-gray-500">
+                              {message.senderRole || "User"}
+                            </p>
+                          </div>
+                        </div>
 
-                      <button
-                        type="button"
-                        onClick={handleAssignAgent}
-                        disabled={
-                          assigning ||
-                          loadingAgents ||
-                          !selectedAgent ||
-                          selectedAgent === ticket.assignedTo?._id
-                        }
-                        className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {assigning ? "Assigning..." : "Assign Agent"}
-                      </button>
+                        <span className="text-xs text-gray-400">
+                          {formatDate(message.createdAt)}
+                        </span>
+                      </div>
+
+                      {message.type === "internal" && (
+                        <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-800">
+                          <ShieldCheck size={13} />
+                          Internal Note
+                        </div>
+                      )}
+
+                      <p className="whitespace-pre-wrap text-sm leading-6 text-gray-700">
+                        {message.body}
+                      </p>
+
+                      {message.attachments?.length > 0 && (
+                        <div className="mt-4 space-y-2 border-t border-gray-100 pt-3">
+                          {message.attachments.map((file) => (
+                            <a
+                              key={file._id || file.fileUrl}
+                              href={file.fileUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="flex items-center gap-2 text-sm font-medium text-blue-600 hover:underline"
+                            >
+                              <Paperclip size={15} />
+                              {file.fileName}
+                            </a>
+                          ))}
+                        </div>
+                      )}
                     </div>
+                  ))
+                )}
+              </div>
 
-                    {agents.length === 0 && !loadingAgents && (
-                      <p className="mt-2 text-sm text-amber-700">
-                        No active agents found. Add or activate an agent
-                        in User Management.
-                      </p>
-                    )}
+              {/* REPLY FORM */}
+              <form
+                onSubmit={handleSendMessage}
+                className="space-y-4 border-t border-gray-100 p-4 sm:p-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="text-sm font-semibold text-gray-900">
+                    Write a Reply
+                  </h3>
 
-                    {assignmentMessage && (
-                      <p className="mt-3 text-sm text-green-700">
-                        {assignmentMessage}
-                      </p>
-                    )}
+                  {canAddInternalNote && (
+                    <select
+                      value={isInternal ? "internal" : "public"}
+                      onChange={(e) =>
+                        setIsInternal(e.target.value === "internal")
+                      }
+                      className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-medium text-gray-700 outline-none focus:border-blue-400"
+                    >
+                      <option value="public">Public Reply</option>
+                      <option value="internal">Internal Note</option>
+                    </select>
+                  )}
+                </div>
 
-                    {assignmentError && (
-                      <p className="mt-3 text-sm text-red-600">
-                        {assignmentError}
-                      </p>
-                    )}
+                {isInternal && canAddInternalNote && (
+                  <div className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                    <ShieldCheck size={16} />
+                    Internal notes are intended for staff and are not public
+                    replies.
                   </div>
                 )}
 
-                <div>
-                  <p className="text-sm text-gray-500">Created At</p>
-                  <p className="font-medium text-gray-800">
-                    {ticket.createdAt
-                      ? new Date(ticket.createdAt).toLocaleString()
-                      : "N/A"}
-                  </p>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </div>
+                <textarea
+                  value={messageText}
+                  onChange={(e) => setMessageText(e.target.value)}
+                  placeholder="Type your message here..."
+                  rows={4}
+                  className="w-full resize-y rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm outline-none transition placeholder:text-gray-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-50"
+                />
 
-        {/* ACTIVITY TIMELINE */}
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="mb-5 text-xl font-bold text-gray-800">
-            Activity Timeline
-          </h2>
+                <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                  <div className="min-w-0">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-600 transition hover:bg-gray-50">
+                      <Paperclip size={16} />
+                      Attach Files
+                      <input
+                        type="file"
+                        multiple
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          const files = Array.from(e.target.files);
 
-          {loadingActivities ? (
-            <p className="text-center text-gray-500">
-              Loading activities...
-            </p>
-          ) : activityError ? (
-            <p className="text-center text-red-500">
-              {activityError}
-            </p>
-          ) : activities.length === 0 ? (
-            <p className="text-center text-gray-500">
-              No activities found for this ticket.
-            </p>
-          ) : (
-            <div className="space-y-5">
-              {activities.map((activity) => (
-                <div
-                  key={activity._id}
-                  className="flex gap-3 border-l-2 border-blue-200 pl-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="font-semibold capitalize text-gray-800">
-                      {activity.action?.replace(/_/g, " ")}
-                    </p>
+                          if (files.length > 5) {
+                            alert("You can upload a maximum of 5 files.");
+                          }
 
-                    <p className="mt-1 text-sm text-gray-600">
-                      By:{" "}
-                      {activity.actorId?.name ||
-                        activity.actorId?.email ||
-                        "System"}
+                          setSelectedFiles(files.slice(0, 5));
+                        }}
+                      />
+                    </label>
 
-                      {activity.actorId?.role && (
-                        <span className="ml-2 capitalize text-gray-400">
-                          ({activity.actorId.role})
-                        </span>
-                      )}
-                    </p>
-
-                    <p className="mt-1 text-xs text-gray-400">
-                      {activity.createdAt
-                        ? new Date(activity.createdAt).toLocaleString()
-                        : "Date unavailable"}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* TICKET CONVERSATION */}
-        <div className="rounded-xl bg-white p-6 shadow-sm">
-          <h2 className="mb-5 text-xl font-bold text-gray-800">
-            Ticket Conversation
-          </h2>
-
-          <div className="mb-6 space-y-4">
-            {loadingMessages ? (
-              <p className="text-center text-gray-500">
-                Loading messages...
-              </p>
-            ) : messageError ? (
-              <p className="text-center text-red-500">
-                {messageError}
-              </p>
-            ) : messages.length === 0 ? (
-              <p className="text-center text-gray-500">
-                No messages yet. Start the conversation.
-              </p>
-            ) : (
-              messages.map((message) => (
-                <div
-                  key={message._id}
-                  className="rounded-lg border border-gray-200 p-4"
-                >
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <span className="font-semibold text-gray-800">
-                        {message.senderId?.name || message.senderEmail}
-                      </span>
-
-                      <span className="ml-2 text-xs capitalize text-gray-500">
-                        {message.senderRole}
-                      </span>
-                    </div>
-
-                    <span className="text-xs text-gray-500">
-                      {new Date(message.createdAt).toLocaleString()}
-                    </span>
+                    {selectedFiles.length > 0 && (
+                      <div className="mt-2 space-y-1">
+                        {selectedFiles.map((file, index) => (
+                          <p
+                            key={`${file.name}-${index}`}
+                            className="truncate text-xs text-gray-500"
+                          >
+                            <FileText size={12} className="mr-1 inline" />
+                            {file.name}
+                          </p>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  {message.type === "internal" && (
-                    <p className="mb-2 text-xs font-semibold text-orange-600">
-                      Internal Note
-                    </p>
-                  )}
-
-                  <p className="whitespace-pre-wrap text-sm text-gray-700">
-                    {message.body}
-                  </p>
-
-                  {message.attachments?.length > 0 && (
-                    <div className="mt-3 space-y-2">
-                      {message.attachments.map((file) => (
-                        <a
-                          key={file._id || file.fileUrl}
-                          href={file.fileUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="block text-sm text-blue-600 hover:underline"
-                        >
-                          📎 {file.fileName}
-                        </a>
-                      ))}
-                    </div>
-                  )}
+                  <button
+                    type="submit"
+                    disabled={sendingMessage || !messageText.trim()}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send size={16} />
+                    {sendingMessage ? "Sending..." : "Send Message"}
+                  </button>
                 </div>
-              ))
-            )}
+
+                {messageError && (
+                  <p className="text-sm text-red-600">{messageError}</p>
+                )}
+              </form>
+            </section>
           </div>
 
-          {/* SEND MESSAGE FORM */}
-          <form onSubmit={handleSendMessage} className="space-y-3">
-            {canAddInternalNote && (
-              <div className="flex items-center gap-3">
-                <label className="text-sm font-medium text-gray-700">
-                  Message Type:
+          {/* RIGHT SIDEBAR */}
+          <div className="space-y-6">
+            {/* PRIORITY */}
+            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+              <h2 className="font-semibold text-gray-900">Ticket Controls</h2>
+              <p className="mt-1 text-xs text-gray-500">
+                Manage ticket priority.
+              </p>
+
+              <label className="mt-5 block text-xs font-semibold uppercase tracking-wider text-gray-400">
+                Priority
+              </label>
+
+              <select
+                value={selectedPriority}
+                onChange={(e) => setSelectedPriority(e.target.value)}
+                className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm outline-none focus:border-blue-400 focus:ring-4 focus:ring-blue-50"
+              >
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="urgent">Urgent</option>
+              </select>
+
+              <button
+                onClick={handlePriorityUpdate}
+                disabled={updating || selectedPriority === ticket.priority}
+                className="mt-3 w-full rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {updating ? "Saving..." : "Save Priority"}
+              </button>
+            </section>
+
+            {/* ASSIGNMENT */}
+            {isAdmin && (
+              <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+                <div className="flex items-center gap-3">
+                  <div className="rounded-xl bg-violet-50 p-2.5 text-violet-600">
+                    <UserRound size={19} />
+                  </div>
+                  <div>
+                    <h2 className="font-semibold text-gray-900">
+                      Agent Assignment
+                    </h2>
+                    <p className="text-xs text-gray-500">
+                      Assign this ticket to an agent
+                    </p>
+                  </div>
+                </div>
+
+                <label className="mt-5 block text-xs font-semibold uppercase tracking-wider text-gray-400">
+                  Select Agent
                 </label>
 
                 <select
-                  value={isInternal ? "internal" : "public"}
-                  onChange={(e) =>
-                    setIsInternal(e.target.value === "internal")
-                  }
-                  className="rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-blue-500"
+                  value={selectedAgent}
+                  onChange={(e) => setSelectedAgent(e.target.value)}
+                  disabled={loadingAgents || assigning}
+                  className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-3 py-3 text-sm outline-none focus:border-blue-400"
                 >
-                  <option value="public">Public Reply</option>
-                  <option value="internal">Internal Note</option>
+                  <option value="">
+                    {loadingAgents ? "Loading agents..." : "Select an agent"}
+                  </option>
+
+                  {agents.map((agent) => (
+                    <option key={agent._id} value={agent._id}>
+                      {agent.name} ({agent.email})
+                    </option>
+                  ))}
                 </select>
-              </div>
-            )}
 
-            <textarea
-              value={messageText}
-              onChange={(e) => setMessageText(e.target.value)}
-              placeholder="Type your message..."
-              rows={4}
-              className="w-full rounded-lg border border-gray-300 p-3 text-sm outline-none focus:border-blue-500"
-            />
+                <button
+                  type="button"
+                  onClick={handleAssignAgent}
+                  disabled={
+                    assigning ||
+                    loadingAgents ||
+                    !selectedAgent ||
+                    selectedAgent === ticket.assignedTo?._id
+                  }
+                  className="mt-3 w-full rounded-xl bg-violet-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {assigning ? "Assigning..." : "Assign Agent"}
+                </button>
 
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-gray-700">
-                  Attach Files (Maximum 5)
-                </label>
-
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files);
-
-                    if (files.length > 5) {
-                      alert("You can upload a maximum of 5 files.");
-                    }
-
-                    setSelectedFiles(files.slice(0, 5));
-                  }}
-                  className="block w-full text-sm text-gray-600"
-                />
-
-                {selectedFiles.length > 0 && (
-                  <p className="text-sm text-gray-500">
-                    {selectedFiles.length} file(s) selected
+                {agents.length === 0 && !loadingAgents && (
+                  <p className="mt-3 text-xs text-amber-700">
+                    No active agents found. Add or activate an agent in User
+                    Management.
                   </p>
                 )}
+
+                {assignmentMessage && (
+                  <p className="mt-3 text-xs text-emerald-600">
+                    {assignmentMessage}
+                  </p>
+                )}
+
+                {assignmentError && (
+                  <p className="mt-3 text-xs text-red-600">{assignmentError}</p>
+                )}
+              </section>
+            )}
+
+            {/* ACTIVITY TIMELINE */}
+            <section className="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+              <div className="mb-5 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Activity size={19} className="text-blue-600" />
+                  <h2 className="font-semibold text-gray-900">
+                    Activity Timeline
+                  </h2>
+                </div>
+
+                <button
+                  onClick={fetchActivities}
+                  disabled={loadingActivities}
+                  className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-50 hover:text-blue-600"
+                  title="Refresh activities"
+                >
+                  <RefreshCw
+                    size={15}
+                    className={loadingActivities ? "animate-spin" : ""}
+                  />
+                </button>
               </div>
 
-              <button
-                type="submit"
-                disabled={sendingMessage || !messageText.trim()}
-                className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {sendingMessage ? "Sending..." : "Send Message"}
-              </button>
-            </div>
-          </form>
+              {loadingActivities ? (
+                <p className="text-center text-sm text-gray-500">
+                  Loading activities...
+                </p>
+              ) : activityError ? (
+                <p className="text-center text-sm text-red-500">
+                  {activityError}
+                </p>
+              ) : activities.length === 0 ? (
+                <p className="text-center text-sm text-gray-500">
+                  No activities found.
+                </p>
+              ) : (
+                <div className="space-y-5">
+                  {activities.map((activity) => (
+                    <div
+                      key={activity._id}
+                      className="relative border-l-2 border-blue-100 pl-4 last:border-transparent"
+                    >
+                      <div className="absolute -left-[7px] top-0 h-3 w-3 rounded-full border-2 border-white bg-blue-500" />
+
+                      <p className="text-sm font-semibold capitalize text-gray-800">
+                        {activity.action?.replace(/_/g, " ")}
+                      </p>
+
+                      <p className="mt-1 text-xs text-gray-500">
+                        {activity.actorId?.name ||
+                          activity.actorId?.email ||
+                          "System"}
+                        {activity.actorId?.role && (
+                          <span className="ml-1 capitalize text-gray-400">
+                            ({activity.actorId.role})
+                          </span>
+                        )}
+                      </p>
+
+                      <p className="mt-1 text-xs text-gray-400">
+                        {formatDate(activity.createdAt)}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
       </div>
     </MainLayout>

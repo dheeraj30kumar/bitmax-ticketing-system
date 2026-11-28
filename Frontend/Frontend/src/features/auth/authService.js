@@ -1,3 +1,4 @@
+
 import API from "../../services/api";
 
 // Register user
@@ -12,13 +13,13 @@ export const loginUser = async (userData) => {
   return response.data;
 };
 
-// Verify OTP
+// Verify registration OTP
 export const verifyOtp = async (otpData) => {
   const response = await API.post("/auth/verify-otp", otpData);
   return response.data;
 };
 
-// Resend OTP
+// Resend registration OTP
 export const resendOtp = async (emailData) => {
   const response = await API.post("/auth/resend-otp", emailData);
   return response.data;
@@ -41,12 +42,14 @@ export const resetPassword = async (passwordData) => {
   const response = await API.post("/auth/reset-password", passwordData);
   return response.data;
 };
+
 // Get logged-in user profile
 export const getMyProfile = async () => {
   const response = await API.get("/users/me");
   return response.data;
 };
-// Update logged-in user's profile
+
+// Update logged-in user profile
 export const updateMyProfile = async (profileData) => {
   const response = await API.put("/users/me", profileData);
   return response.data;
