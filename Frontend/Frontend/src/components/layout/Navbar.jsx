@@ -1,10 +1,18 @@
 
-import { Bell, Search, UserCircle, LogOut } from "lucide-react";
+import {
+  Bell,
+  Search,
+  UserCircle,
+  LogOut,
+  Menu,
+} from "lucide-react";
+
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 
 import { logout } from "../../features/auth/authSlice";
+
 import {
   getUnreadNotificationCount,
 } from "../../features/notifications/notificationService";
@@ -14,11 +22,12 @@ import {
   clearNotifications,
 } from "../../features/notifications/notificationSlice";
 
-function Navbar() {
+function Navbar({ onMenuClick }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
   const user = useSelector((state) => state.auth.user);
+
   const unreadCount = useSelector(
     (state) => state.notifications.unreadCount
   );
@@ -62,50 +71,79 @@ function Navbar() {
   };
 
   return (
-    <header className="flex h-20 items-center justify-between border-b border-slate-200 bg-white px-8">
-      {/* Search */}
-      <div className="relative w-80">
-        <Search
-          size={18}
-          className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-        />
+    <header className="sticky top-0 z-30 flex h-16 w-full shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:h-20 sm:px-6 lg:px-8">
 
-        <input
-          type="text"
-          placeholder="Search anything..."
-          className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-blue-500"
-        />
+      {/* Left Section */}
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+
+        {/* Mobile Menu */}
+        <button
+          type="button"
+          onClick={onMenuClick}
+          aria-label="Open navigation menu"
+          className="flex shrink-0 items-center justify-center rounded-lg p-2 text-slate-600 transition hover:bg-slate-100 hover:text-blue-600 md:hidden"
+        >
+          <Menu size={23} />
+        </button>
+
+        {/* Search */}
+        <div className="relative hidden w-full max-w-xs md:block">
+          <Search
+            size={18}
+            className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+          />
+
+          <input
+            type="text"
+            placeholder="Search anything..."
+            className="w-full rounded-lg border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+          />
+        </div>
+
+        {/* Mobile Brand */}
+        <div className="min-w-0 md:hidden">
+          <h1 className="truncate text-lg font-bold text-slate-800">
+            BitMax
+          </h1>
+          <p className="text-[10px] text-slate-500">
+            Support System
+          </p>
+        </div>
       </div>
 
       {/* Right Section */}
-      <div className="flex items-center gap-6">
+      <div className="flex shrink-0 items-center gap-3 sm:gap-5">
+
         {/* Notifications */}
         <button
           type="button"
           onClick={() => navigate("/notifications")}
           title="Notifications"
           aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
-          className="relative text-slate-500 transition hover:text-blue-600"
+          className="relative flex items-center justify-center rounded-lg p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600"
         >
-          <Bell size={22} />
+          <Bell size={21} />
 
           {unreadCount > 0 && (
-            <span className="absolute -right-2 -top-2 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-500 px-1 text-[10px] font-bold text-white">
+            <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full border-2 border-white bg-red-500 px-1 text-[10px] font-bold text-white">
               {unreadCount > 99 ? "99+" : unreadCount}
             </span>
           )}
         </button>
 
         {/* User Profile */}
-        <div className="flex items-center gap-3 border-l border-slate-200 pl-6">
-          <UserCircle size={36} className="text-slate-400" />
+        <div className="flex min-w-0 items-center gap-2 border-l border-slate-200 pl-3 sm:gap-3 sm:pl-5">
+          <UserCircle
+            size={32}
+            className="shrink-0 text-slate-400 sm:size-9"
+          />
 
-          <div>
-            <p className="text-sm font-semibold text-slate-800">
+          <div className="hidden min-w-0 sm:block">
+            <p className="max-w-32 truncate text-sm font-semibold text-slate-800">
               {user?.name || "User"}
             </p>
 
-            <p className="text-xs text-slate-500 capitalize">
+            <p className="text-xs capitalize text-slate-500">
               {user?.role || "User"}
             </p>
           </div>
@@ -115,10 +153,14 @@ function Navbar() {
         <button
           type="button"
           onClick={handleLogout}
-          className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+          title="Logout"
+          aria-label="Logout"
+          className="flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 sm:px-3 sm:py-2"
         >
           <LogOut size={17} />
-          Logout
+          <span className="hidden text-sm font-medium sm:inline">
+            Logout
+          </span>
         </button>
       </div>
     </header>
