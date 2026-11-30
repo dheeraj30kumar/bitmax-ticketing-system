@@ -1,46 +1,37 @@
 
 import express from "express";
-import {
-    register,
-} from "../../controllers/auth/auth.js";
-import {
-    login
-} from "../../controllers/auth/authLogin.js";
+
+import { register } from "../../controllers/auth/auth.js";
+import { login } from "../../controllers/auth/authLogin.js";
 import { verifyOtpController } from "../../controllers/auth/verifyOtp.js";
 import { resendOtpController } from "../../controllers/auth/resendOtp.js";
-import {
-    forgotPassword
-} from "../../controllers/auth/forgotPassword.js";
 
-import {
-    verifyResetOtp
-} from "../../controllers/auth/verifyResetOtp.js";
+import { sendLoginOtpController } from "../../controllers/auth/sendLoginOtp.js";
+import { verifyLoginOtpController } from "../../controllers/auth/verifyLoginOtp.js";
 
-import {
-    resetPassword
-} from "../../controllers/auth/resetPassword.js";
+import { forgotPassword } from "../../controllers/auth/forgotPassword.js";
+import { verifyResetOtp } from "../../controllers/auth/verifyResetOtp.js";
+import { resetPassword } from "../../controllers/auth/resetPassword.js";
 
 const router = express.Router();
 
-// Registration API
+// Registration
 router.post("/register", register);
 
-// Login API
+// Password login
 router.post("/login", login);
 
-// verify OTP
-router.post("/verify-otp", verifyOtpController);
+// Email OTP login
+router.post("/send-login-otp", sendLoginOtpController);
+router.post("/verify-login-otp", verifyLoginOtpController);
 
-//resend OTP
+// Registration OTP
+router.post("/verify-otp", verifyOtpController);
 router.post("/resend-otp", resendOtpController);
 
-// FORGOT PASSWORD
+// Forgot password
 router.post("/forgot-password", forgotPassword);
-
-// VERIFY PASSWORD RESET OTP
 router.post("/verify-reset-otp", verifyResetOtp);
-
-// RESET PASSWORD
 router.post("/reset-password", resetPassword);
 
 export default router;
