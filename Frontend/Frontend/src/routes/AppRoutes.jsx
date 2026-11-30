@@ -2,6 +2,9 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 import { useSelector } from "react-redux";
 
+// Landing page
+import LandingPage from "../pages/landing/LandingPage";
+
 // Authentication pages
 import Login from "../pages/auth/Login";
 import Register from "../pages/auth/Register";
@@ -50,7 +53,7 @@ function AdminRoute({ children }) {
   return children;
 }
 
-// Redirect authenticated users
+// Redirect authenticated users away from auth pages
 function PublicRoute({ children }) {
   const isAuthenticated = useSelector(
     (state) => state.auth.isAuthenticated
@@ -66,8 +69,8 @@ function PublicRoute({ children }) {
 function AppRoutes() {
   return (
     <Routes>
-      {/* Default Route */}
-      <Route path="/" element={<Navigate to="/dashboard" replace />} />
+      {/* Public Landing Page */}
+      <Route path="/" element={<LandingPage />} />
 
       {/* Authentication */}
       <Route
@@ -179,7 +182,7 @@ function AppRoutes() {
       />
 
       {/* Unknown Routes */}
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
