@@ -2,14 +2,24 @@
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
+import sendEmail from "../email/email.js";
+
+// Escape user-provided text before inserting it into HTML.
+const escapeHtml = (value = "") =>
+    String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
 
 // REGISTER USER
 export const registerUser = async (data = {}) => {
-    // 1. Get registration data
     const { password } = data;
     let { name, email, phone } = data;
 
-    // 2. Validate required fields
+    // Validate required fields
     if (!name || !email || !phone || !password) {
         const error = new Error(
             "Name, email, phone and password are required"
@@ -18,12 +28,11 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // 3. Normalize input values
+    // Normalize input
     name = name.trim();
     email = email.trim().toLowerCase();
     phone = phone.trim();
 
-    // 4. Validate name
     if (name.length < 2 || name.length > 100) {
         const error = new Error(
             "Name must be between 2 and 100 characters"
@@ -32,7 +41,6 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // 5. Validate password
     if (typeof password !== "string" || password.length < 8) {
         const error = new Error(
             "Password must contain at least 8 characters"
@@ -41,12 +49,9 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // 6. Check existing email or phone
+    // Check existing email or phone
     const existingUser = await User.findOne({
-        $or: [
-            { email },
-            { phone }
-        ]
+        $or: [{ email }, { phone }]
     });
 
     if (existingUser) {
@@ -59,19 +64,17 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // 7. Hash password
+    // Hash password
     const passwordHash = await bcrypt.hash(password, 12);
 
-    // 8. Generate six-digit OTP
+    // Generate OTP
     const otp = randomInt(100000, 1000000).toString();
     const otpHash = await bcrypt.hash(otp, 10);
 
-    // 9. Set OTP expiry to 5 minutes
-    const otpExpiresAt = new Date(
-        Date.now() + 5 * 60 * 1000
-    );
+    // OTP expires in 5 minutes
+    const otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
-    // 10. Create user
+    // Create user
     let user;
 
     try {
@@ -92,30 +95,63 @@ export const registerUser = async (data = {}) => {
             otpPurpose: "registration",
             otpLastSentAt: new Date()
         });
-
     } catch (error) {
-
-        // Handle duplicate email or phone
         if (error.code === 11000) {
             const duplicateField = Object.keys(
                 error.keyPattern || {}
             )[0];
 
-            const message =
+            const duplicateError = new Error(
                 duplicateField === "phone"
                     ? "Phone number is already registered"
-                    : "Email is already registered";
+                    : "Email is already registered"
+            );
 
-            const duplicateError = new Error(message);
             duplicateError.statusCode = 409;
-
             throw duplicateError;
         }
 
         throw error;
     }
 
-    // 11. Return safe user information
+    // Send registration OTP through existing Gmail service
+    try {
+        console.log("Sending registration OTP to:", email);
+        await sendEmail({
+            to: email,
+            subject: "Verify Your BitMax Account",
+            text: `Hello ${name},
+
+Your BitMax verification OTP is: ${otp}
+
+This OTP will expire in 5 minutes.
+
+If you did not create this account, please ignore this email.`,
+            html: `
+                <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; color: #334155;">
+                    <h2 style="color: #2563eb;">Welcome to BitMax!</h2>
+                    <p>Hello ${escapeHtml(name)},</p>
+                    <p>Thank you for registering. Use the OTP below to verify your email address.</p>
+                    <div style="margin: 24px 0; padding: 18px; background: #eff6ff; text-align: center; border-radius: 8px;">
+                        <h1 style="letter-spacing: 8px; color: #1d4ed8; margin: 0;">${otp}</h1>
+                    </div>
+                    <p>This OTP expires in <strong>5 minutes</strong>.</p>
+                    <p>If you did not create this account, please ignore this email.</p>
+                    <p>Regards,<br/>BitMax Support Team</p>
+                </div>
+            `
+        });
+    } catch (emailError) {
+        console.error("Registration OTP email failed:", emailError);
+
+        const error = new Error(
+            "Your account was created, but the OTP email could not be sent. Please use Resend OTP."
+        );
+        error.statusCode = 502;
+        throw error;
+    }
+
+    // Safe response
     const result = {
         user: {
             id: user._id,
@@ -125,11 +161,10 @@ export const registerUser = async (data = {}) => {
             role: user.role,
             isVerified: user.isVerified
         },
-        message:
-            "Registration successful. Please verify your account."
+        message: "Registration successful. OTP sent to your email. Please verify your account."
     };
 
-    // 12. Development-only OTP for testing
+    // Development-only testing
     if (process.env.NODE_ENV === "development") {
         result.devOtp = otp;
     }
