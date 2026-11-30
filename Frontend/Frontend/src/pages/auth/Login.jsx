@@ -2,19 +2,16 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
-
 import API from "../../services/api";
-
-import {
-  setCredentials,
-  setLoading,
-} from "../../features/auth/authSlice";
+import { setCredentials, setLoading } from "../../features/auth/authSlice";
 
 function Login() {
   const navigate = useNavigate();
   const location = useLocation();
   const dispatch = useDispatch();
 
+  // Backend role: customer, agent, admin
+  const [selectedRole, setSelectedRole] = useState("customer");
   const [loginMethod, setLoginMethod] = useState("password");
 
   const [formData, setFormData] = useState({
@@ -28,22 +25,15 @@ function Login() {
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(location.state?.message || "");
-
   const [submitting, setSubmitting] = useState(false);
   const [verificationRequired, setVerificationRequired] = useState(false);
 
-  const isValidEmail = (value) => {
-    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
-  };
+  const isValidEmail = (value) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
-
+    setFormData((prev) => ({ ...prev, [name]: value }));
     setError("");
     setVerificationRequired(false);
   };
@@ -53,26 +43,54 @@ function Login() {
       throw new Error(response.message || "Login failed");
     }
 
+    const actualRole = String(response.user.role || "").toLowerCase();
+
+    if (actualRole !== selectedRole) {
+      throw new Error(
+        `This account is registered as ${actualRole || "another role"}. Please select the correct login option.`
+      );
+    }
+
     localStorage.setItem("accessToken", response.accessToken);
 
-    dispatch(
-      setCredentials({
-        user: response.user,
-      })
-    );
-
+    dispatch(setCredentials({ user: response.user }));
     navigate("/dashboard", { replace: true });
   };
 
-  // PASSWORD LOGIN
+  const changeRole = (role) => {
+    setSelectedRole(role);
+    setLoginMethod("password");
+    setFormData({ identifier: "", password: "" });
+    setEmail("");
+    setOtp("");
+    setOtpSent(false);
+    setError("");
+    setSuccess("");
+    setVerificationRequired(false);
+  };
+
+  const changeLoginMethod = (method) => {
+    if (selectedRole !== "customer" && method === "otp") return;
+
+    setLoginMethod(method);
+    setError("");
+    setSuccess("");
+    setOtpSent(false);
+    setOtp("");
+    setVerificationRequired(false);
+  };
+
+  // EMAIL + PASSWORD LOGIN
   const handlePasswordLogin = async (e) => {
     e.preventDefault();
-
     if (submitting) return;
 
-    const identifier = formData.identifier.trim();
+    const normalizedEmail = formData.identifier.trim().toLowerCase();
 
-    if (identifier.includes("@") && !isValidEmail(identifier.toLowerCase())) {
+    if (
+      normalizedEmail.length > 254 ||
+      !isValidEmail(normalizedEmail)
+    ) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -85,10 +103,9 @@ function Login() {
 
     try {
       const response = await API.post("/auth/login", {
-        ...formData,
-        identifier: identifier.includes("@")
-          ? identifier.toLowerCase()
-          : identifier,
+        identifier: normalizedEmail,
+        password: formData.password,
+        role: selectedRole,
       });
 
       completeLogin(response.data);
@@ -114,20 +131,22 @@ function Login() {
     }
   };
 
-  // SEND LOGIN OTP
+  // SEND USER LOGIN OTP
   const handleSendOtp = async (e) => {
     e.preventDefault();
-
     if (submitting) return;
 
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail) {
-      setError("Please enter your registered email address.");
+    if (selectedRole !== "customer") {
+      setError("OTP login is available only for users.");
       return;
     }
 
-    if (normalizedEmail.length > 254 || !isValidEmail(normalizedEmail)) {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (
+      normalizedEmail.length > 254 ||
+      !isValidEmail(normalizedEmail)
+    ) {
       setError("Please enter a valid email address.");
       return;
     }
@@ -139,30 +158,31 @@ function Login() {
     try {
       const response = await API.post("/auth/send-login-otp", {
         email: normalizedEmail,
+        role: selectedRole,
       });
 
       setEmail(normalizedEmail);
       setOtpSent(true);
       setOtp("");
-
-      setSuccess(
-        response.data.message || "Login OTP sent successfully."
-      );
+      setSuccess(response.data.message || "Login OTP sent successfully.");
     } catch (err) {
       setError(
-        err.response?.data?.message ||
-          "Unable to send OTP. Please try again."
+        err.response?.data?.message || "Unable to send OTP. Please try again."
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  // VERIFY LOGIN OTP
+  // VERIFY USER LOGIN OTP
   const handleVerifyOtp = async (e) => {
     e.preventDefault();
-
     if (submitting) return;
+
+    if (selectedRole !== "customer") {
+      setError("OTP login is available only for users.");
+      return;
+    }
 
     const normalizedEmail = email.trim().toLowerCase();
 
@@ -185,15 +205,16 @@ function Login() {
       const response = await API.post("/auth/verify-login-otp", {
         email: normalizedEmail,
         otp,
+        role: selectedRole,
       });
 
       completeLogin(response.data);
     } catch (err) {
       setError(
         err.response?.data?.message ||
+          err.message ||
           "OTP verification failed. Please try again."
       );
-
       dispatch(setLoading(false));
     } finally {
       setSubmitting(false);
@@ -204,26 +225,19 @@ function Login() {
     const identifier = formData.identifier.trim().toLowerCase();
 
     if (!isValidEmail(identifier)) {
-      setError(
-        "Please enter your registered email address to verify your account."
-      );
+      setError("Please enter your registered email address to verify your account.");
       return;
     }
 
     navigate("/verify-otp", {
-      state: {
-        email: identifier,
-      },
+      state: { email: identifier },
     });
   };
 
-  const changeLoginMethod = (method) => {
-    setLoginMethod(method);
-    setError("");
-    setSuccess("");
-    setVerificationRequired(false);
-    setOtpSent(false);
-    setOtp("");
+  const roleLabel = {
+    customer: "User",
+    agent: "Agent",
+    admin: "Admin",
   };
 
   return (
@@ -237,7 +251,32 @@ function Login() {
           Sign in to your support account
         </p>
 
-        {/* LOGIN METHOD TABS */}
+        {/* ROLE SELECTOR */}
+        <div className="mb-6">
+          <label className="mb-2 block text-sm font-semibold text-slate-700">
+            Login As
+          </label>
+
+          <div className="grid grid-cols-3 gap-2">
+            {["customer", "agent", "admin"].map((role) => (
+              <button
+                key={role}
+                type="button"
+                disabled={submitting}
+                onClick={() => changeRole(role)}
+                className={`rounded-lg border py-3 text-sm font-semibold transition ${
+                  selectedRole === role
+                    ? "border-blue-600 bg-blue-600 text-white shadow"
+                    : "border-slate-200 bg-white text-slate-600 hover:border-blue-400"
+                }`}
+              >
+                {roleLabel[role]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* LOGIN METHOD */}
         <div className="mb-6 grid grid-cols-2 rounded-lg bg-slate-100 p-1">
           <button
             type="button"
@@ -248,27 +287,25 @@ function Login() {
                 : "text-slate-500 hover:text-slate-700"
             }`}
           >
-            Password Login
+            Email + Password
           </button>
 
           <button
             type="button"
+            disabled={selectedRole !== "customer"}
             onClick={() => changeLoginMethod("otp")}
             className={`rounded-md py-2 text-sm font-semibold transition ${
-              loginMethod === "otp"
+              loginMethod === "otp" && selectedRole === "customer"
                 ? "bg-white text-blue-600 shadow"
-                : "text-slate-500 hover:text-slate-700"
+                : "text-slate-500 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             }`}
           >
-            Email OTP Login
+            Email + OTP
           </button>
         </div>
 
         {success && (
-          <p
-            role="status"
-            className="mb-5 rounded-lg bg-green-50 p-3 text-sm text-green-700"
-          >
+          <p role="status" className="mb-5 rounded-lg bg-green-50 p-3 text-sm text-green-700">
             {success}
           </p>
         )}
@@ -277,21 +314,19 @@ function Login() {
         {loginMethod === "password" && (
           <form onSubmit={handlePasswordLogin} className="space-y-5">
             <div>
-              <label
-                htmlFor="identifier"
-                className="mb-2 block text-sm font-medium text-slate-700"
-              >
-                Email Address or Phone Number
+              <label htmlFor="identifier" className="mb-2 block text-sm font-medium text-slate-700">
+                Email Address
               </label>
 
               <input
                 id="identifier"
-                type="text"
+                type="email"
                 name="identifier"
                 value={formData.identifier}
                 onChange={handleChange}
-                placeholder="Enter email or phone number"
+                placeholder="Enter your email address"
                 autoComplete="username"
+                maxLength={254}
                 required
                 disabled={submitting}
                 className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
@@ -299,10 +334,7 @@ function Login() {
             </div>
 
             <div>
-              <label
-                htmlFor="password"
-                className="mb-2 block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="password" className="mb-2 block text-sm font-medium text-slate-700">
                 Password
               </label>
 
@@ -320,20 +352,14 @@ function Login() {
               />
 
               <div className="mt-2 flex justify-end">
-                <Link
-                  to="/forgot-password"
-                  className="text-sm font-medium text-blue-600 hover:text-blue-700"
-                >
+                <Link to="/forgot-password" className="text-sm font-medium text-blue-600 hover:text-blue-700">
                   Forgot Password?
                 </Link>
               </div>
             </div>
 
             {error && (
-              <div
-                role="alert"
-                className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
-              >
+              <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
                 <p>{error}</p>
 
                 {verificationRequired && (
@@ -341,7 +367,6 @@ function Login() {
                     <p className="mb-2 font-medium text-slate-700">
                       Your email address is not verified yet.
                     </p>
-
                     <button
                       type="button"
                       onClick={handleVerifyEmail}
@@ -359,22 +384,16 @@ function Login() {
               disabled={submitting}
               className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              {submitting ? "Signing In..." : "Sign In"}
+              {submitting ? "Signing In..." : `Sign In as ${roleLabel[selectedRole]}`}
             </button>
           </form>
         )}
 
-        {/* EMAIL OTP LOGIN */}
-        {loginMethod === "otp" && (
-          <form
-            onSubmit={otpSent ? handleVerifyOtp : handleSendOtp}
-            className="space-y-5"
-          >
+        {/* USER OTP LOGIN */}
+        {loginMethod === "otp" && selectedRole === "customer" && (
+          <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} className="space-y-5">
             <div>
-              <label
-                htmlFor="otpEmail"
-                className="mb-2 block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="otpEmail" className="mb-2 block text-sm font-medium text-slate-700">
                 Registered Email Address
               </label>
 
@@ -397,10 +416,7 @@ function Login() {
 
             {otpSent && (
               <div>
-                <label
-                  htmlFor="loginOtp"
-                  className="mb-2 block text-sm font-medium text-slate-700"
-                >
+                <label htmlFor="loginOtp" className="mb-2 block text-sm font-medium text-slate-700">
                   Enter 6-Digit OTP
                 </label>
 
@@ -428,10 +444,7 @@ function Login() {
             )}
 
             {error && (
-              <p
-                role="alert"
-                className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
-              >
+              <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
                 {error}
               </p>
             )}
@@ -442,12 +455,8 @@ function Login() {
               className="w-full rounded-lg bg-blue-600 py-3 font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting
-                ? otpSent
-                  ? "Verifying OTP..."
-                  : "Sending OTP..."
-                : otpSent
-                  ? "Verify OTP & Sign In"
-                  : "Send Login OTP"}
+                ? otpSent ? "Verifying OTP..." : "Sending OTP..."
+                : otpSent ? "Verify OTP & Sign In" : "Send Login OTP"}
             </button>
 
             {otpSent && (
@@ -470,10 +479,7 @@ function Login() {
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Don't have an account?{" "}
-          <Link
-            to="/register"
-            className="font-semibold text-blue-600 hover:text-blue-700"
-          >
+          <Link to="/register" className="font-semibold text-blue-600 hover:text-blue-700">
             Create Account
           </Link>
         </p>

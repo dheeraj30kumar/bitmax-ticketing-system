@@ -6,12 +6,25 @@ import { generateAccessToken } from "./authLogin.js";
 export const verifyLoginOtp = async (data = {}) => {
     const email = String(data.email || "").trim().toLowerCase();
     const otp = String(data.otp || "").trim();
+    const selectedRole = String(data.role || "").trim().toLowerCase();
 
-    if (!email || !/^\d{6}$/.test(otp)) {
+    if (
+        !email ||
+        email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) ||
+        !/^\d{6}$/.test(otp)
+    ) {
         const error = new Error(
             "Please provide a valid email and 6-digit OTP."
         );
         error.statusCode = 400;
+        throw error;
+    }
+
+    // OTP login is exclusively for customers
+    if (selectedRole !== "customer") {
+        const error = new Error("OTP login is available only for users.");
+        error.statusCode = 403;
         throw error;
     }
 
@@ -20,6 +33,15 @@ export const verifyLoginOtp = async (data = {}) => {
     if (!user) {
         const error = new Error("Invalid or expired OTP.");
         error.statusCode = 400;
+        throw error;
+    }
+
+    // Prevent agents and admins from using customer OTP login
+    if (user.role !== "customer") {
+        const error = new Error(
+            "OTP login is available only for user accounts."
+        );
+        error.statusCode = 403;
         throw error;
     }
 
@@ -68,6 +90,8 @@ export const verifyLoginOtp = async (data = {}) => {
     if (!isOtpValid) {
         user.otpAttempts += 1;
 
+        const attemptsRemaining = 5 - user.otpAttempts;
+
         if (user.otpAttempts >= 5) {
             user.otpHash = undefined;
             user.otpExpiresAt = undefined;
@@ -78,8 +102,8 @@ export const verifyLoginOtp = async (data = {}) => {
         await user.save();
 
         const error = new Error(
-            user.otpPurpose
-                ? `Incorrect OTP. ${5 - user.otpAttempts} attempts remaining.`
+            attemptsRemaining > 0
+                ? `Incorrect OTP. ${attemptsRemaining} attempts remaining.`
                 : "Too many incorrect attempts. Please request a new OTP."
         );
 
@@ -100,6 +124,7 @@ export const verifyLoginOtp = async (data = {}) => {
     const accessToken = generateAccessToken(user);
 
     return {
+        success: true,
         message: "Login successful",
         accessToken,
         user: {

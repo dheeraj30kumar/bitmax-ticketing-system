@@ -32,33 +32,54 @@ const getSafeUser = (user) => ({
     lastLoginAt: user.lastLoginAt
 });
 
-// LOGIN USER WITH PASSWORD
+// LOGIN USER WITH EMAIL AND PASSWORD
 export const loginUser = async (data = {}) => {
-    const { password } = data;
+    const email = String(data.email || data.identifier || "")
+        .trim()
+        .toLowerCase();
 
-    const identifier = String(
-        data.identifier || data.email || data.phone || ""
-    ).trim();
+    const password = data.password;
+    const selectedRole = String(data.role || "").trim().toLowerCase();
 
-    if (!identifier || !password) {
+    const allowedRoles = ["customer", "agent", "admin"];
+
+    if (!email || !password || !selectedRole) {
         const error = new Error(
-            "Email/phone and password are required"
+            "Email, password and login role are required"
         );
         error.statusCode = 400;
         throw error;
     }
 
-    const isEmail = identifier.includes("@");
+    if (
+        email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)
+    ) {
+        const error = new Error("Please enter a valid email address");
+        error.statusCode = 400;
+        throw error;
+    }
 
-    const user = await User.findOne(
-        isEmail
-            ? { email: identifier.toLowerCase() }
-            : { phone: identifier }
-    ).select("+passwordHash");
+    if (!allowedRoles.includes(selectedRole)) {
+        const error = new Error("Invalid login role");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const user = await User.findOne({ email }).select("+passwordHash");
 
     if (!user) {
-        const error = new Error("Invalid email/phone or password");
+        const error = new Error("Invalid email or password");
         error.statusCode = 401;
+        throw error;
+    }
+
+    // Verify that the selected login role matches the actual account role
+    if (user.role !== selectedRole) {
+        const error = new Error(
+            `This account is not registered as ${selectedRole}. Please select the correct login option.`
+        );
+        error.statusCode = 403;
         throw error;
     }
 
@@ -111,7 +132,7 @@ export const loginUser = async (data = {}) => {
         const error = new Error(
             user.lockUntil
                 ? "Too many failed attempts. Account locked for 15 minutes."
-                : "Invalid email/phone or password"
+                : "Invalid email or password"
         );
 
         error.statusCode = user.lockUntil ? 423 : 401;
@@ -127,6 +148,7 @@ export const loginUser = async (data = {}) => {
     const accessToken = generateAccessToken(user);
 
     return {
+        success: true,
         message: "Login successful",
         accessToken,
         user: getSafeUser(user)

@@ -24,10 +24,18 @@ export const sendLoginOtp = async (data = {}) => {
     }
 
     const email = data.email.trim().toLowerCase();
+    const selectedRole = String(data.role || "").trim().toLowerCase();
 
     if (email.length > 254 || !isValidEmail(email)) {
         const error = new Error("Please enter a valid email address.");
         error.statusCode = 400;
+        throw error;
+    }
+
+    // OTP login is exclusively for customers
+    if (selectedRole !== "customer") {
+        const error = new Error("OTP login is available only for users.");
+        error.statusCode = 403;
         throw error;
     }
 
@@ -38,6 +46,15 @@ export const sendLoginOtp = async (data = {}) => {
             "Unable to send OTP. Check your email address."
         );
         error.statusCode = 404;
+        throw error;
+    }
+
+    // Prevent agents and admins from requesting customer login OTPs
+    if (user.role !== "customer") {
+        const error = new Error(
+            "OTP login is available only for user accounts."
+        );
+        error.statusCode = 403;
         throw error;
     }
 
@@ -120,6 +137,7 @@ If you did not request this OTP, please ignore this email.`,
     }
 
     return {
+        success: true,
         message: "Login OTP sent successfully to your email."
     };
 };
