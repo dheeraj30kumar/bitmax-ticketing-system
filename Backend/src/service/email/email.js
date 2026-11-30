@@ -12,6 +12,9 @@ const sendEmail = async ({ to, subject, html, text }) => {
       throw new Error("Missing required email details");
     }
 
+    console.log("Sending email through Google Apps Script...");
+    console.log("Recipient:", to);
+
     const response = await fetch(scriptUrl, {
       method: "POST",
       headers: {
@@ -29,12 +32,26 @@ const sendEmail = async ({ to, subject, html, text }) => {
 
     const responseText = await response.text();
 
+    // Diagnostic logs
+    console.log("Apps Script HTTP status:", response.status);
+    console.log("Apps Script response URL:", response.url);
+    console.log(
+      "Apps Script content type:",
+      response.headers.get("content-type")
+    );
+    console.log(
+      "Apps Script response body:",
+      responseText.slice(0, 1500)
+    );
+
     let result;
 
     try {
       result = JSON.parse(responseText);
     } catch {
-      throw new Error("Invalid response received from Google Apps Script");
+      throw new Error(
+        `Invalid Apps Script response: ${responseText.slice(0, 300)}`
+      );
     }
 
     if (!response.ok || !result.success) {
