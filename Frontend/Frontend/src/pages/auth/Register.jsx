@@ -17,17 +17,36 @@ function Register() {
   const [error, setError] = useState("");
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    });
+    const { name, value } = e.target;
+
+    if (name === "phone") {
+      // Allow only digits and a maximum of 10 digits
+      const digitsOnly = value.replace(/\D/g, "").slice(0, 10);
+
+      setFormData((prev) => ({
+        ...prev,
+        phone: digitsOnly,
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        [name]: value,
+      }));
+    }
+
+    setError("");
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setError("");
+
+    if (!/^\d{10}$/.test(formData.phone)) {
+      setError("Please enter a valid 10-digit phone number.");
+      return;
+    }
 
     setLoading(true);
-    setError("");
 
     try {
       await API.post("/auth/register", formData);
@@ -104,10 +123,16 @@ function Register() {
               name="phone"
               value={formData.phone}
               onChange={handleChange}
-              placeholder="Enter your phone number"
+              placeholder="Enter 10-digit phone number"
+              inputMode="numeric"
+              pattern="[0-9]{10}"
+              maxLength={10}
               required
               className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Enter exactly 10 digits.
+            </p>
           </div>
 
           <div>
