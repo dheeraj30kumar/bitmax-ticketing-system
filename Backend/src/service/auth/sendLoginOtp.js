@@ -4,11 +4,29 @@ import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
 import sendEmail from "../email/email.js";
 
-export const sendLoginOtp = async (data = {}) => {
-    const email = String(data.email || "").trim().toLowerCase();
+const escapeHtml = (value = "") =>
+    String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
 
-    if (!email) {
-        const error = new Error("Email address is required");
+const isValidEmail = (email) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+
+export const sendLoginOtp = async (data = {}) => {
+    if (typeof data.email !== "string") {
+        const error = new Error("Please enter a valid email address.");
+        error.statusCode = 400;
+        throw error;
+    }
+
+    const email = data.email.trim().toLowerCase();
+
+    if (email.length > 254 || !isValidEmail(email)) {
+        const error = new Error("Please enter a valid email address.");
         error.statusCode = 400;
         throw error;
     }
@@ -37,7 +55,7 @@ export const sendLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    // Prevent OTP resend within 60 seconds
+    // Prevent frequent OTP requests
     if (user.otpLastSentAt) {
         const elapsed = Date.now() - user.otpLastSentAt.getTime();
 
@@ -50,7 +68,6 @@ export const sendLoginOtp = async (data = {}) => {
         }
     }
 
-    // Generate a new login OTP
     const otp = randomInt(100000, 1000000).toString();
 
     user.otpHash = await bcrypt.hash(otp, 10);
@@ -75,7 +92,7 @@ If you did not request this OTP, please ignore this email.`,
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; color: #334155;">
                     <h2 style="color: #2563eb;">BitMax Login Verification</h2>
-                    <p>Hello ${String(user.name).replace(/[&<>"']/g, "")},</p>
+                    <p>Hello ${escapeHtml(user.name)},</p>
                     <p>Use the following OTP to log in to your BitMax account.</p>
                     <div style="margin: 24px 0; padding: 18px; background: #eff6ff; text-align: center; border-radius: 8px;">
                         <h1 style="letter-spacing: 8px; color: #1d4ed8; margin: 0;">${otp}</h1>

@@ -16,11 +16,14 @@ function Register() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const isValidEmail = (email) => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
 
     if (name === "phone") {
-      // Allow only digits and a maximum of 10 digits
       const digitsOnly = value.replace(/\D/g, "").slice(0, 10);
 
       setFormData((prev) => ({
@@ -41,19 +44,35 @@ function Register() {
     e.preventDefault();
     setError("");
 
+    const normalizedEmail = formData.email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
     if (!/^\d{10}$/.test(formData.phone)) {
       setError("Please enter a valid 10-digit phone number.");
+      return;
+    }
+
+    if (formData.password.length < 8) {
+      setError("Password must be at least 8 characters long.");
       return;
     }
 
     setLoading(true);
 
     try {
-      await API.post("/auth/register", formData);
+      await API.post("/auth/register", {
+        ...formData,
+        email: normalizedEmail,
+        name: formData.name.trim(),
+      });
 
       navigate("/verify-otp", {
         state: {
-          email: formData.email,
+          email: normalizedEmail,
         },
       });
     } catch (err) {
@@ -109,6 +128,8 @@ function Register() {
               value={formData.email}
               onChange={handleChange}
               placeholder="Enter your email"
+              autoComplete="email"
+              maxLength={254}
               required
               className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
             />
@@ -145,9 +166,14 @@ function Register() {
               value={formData.password}
               onChange={handleChange}
               placeholder="Create a password"
+              autoComplete="new-password"
+              minLength={8}
               required
               className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none focus:border-blue-500"
             />
+            <p className="mt-1 text-xs text-slate-500">
+              Password must contain at least 8 characters.
+            </p>
           </div>
 
           <button

@@ -32,6 +32,10 @@ function Login() {
   const [submitting, setSubmitting] = useState(false);
   const [verificationRequired, setVerificationRequired] = useState(false);
 
+  const isValidEmail = (value) => {
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value);
+  };
+
   const handleChange = (e) => {
     const { name, value } = e.target;
 
@@ -66,6 +70,13 @@ function Login() {
 
     if (submitting) return;
 
+    const identifier = formData.identifier.trim();
+
+    if (identifier.includes("@") && !isValidEmail(identifier.toLowerCase())) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
     setError("");
     setSuccess("");
     setVerificationRequired(false);
@@ -73,7 +84,13 @@ function Login() {
     dispatch(setLoading(true));
 
     try {
-      const response = await API.post("/auth/login", formData);
+      const response = await API.post("/auth/login", {
+        ...formData,
+        identifier: identifier.includes("@")
+          ? identifier.toLowerCase()
+          : identifier,
+      });
+
       completeLogin(response.data);
     } catch (err) {
       const status = err.response?.status;
@@ -110,6 +127,11 @@ function Login() {
       return;
     }
 
+    if (normalizedEmail.length > 254 || !isValidEmail(normalizedEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
     setError("");
     setSuccess("");
     setSubmitting(true);
@@ -142,6 +164,13 @@ function Login() {
 
     if (submitting) return;
 
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+
     if (!/^\d{6}$/.test(otp)) {
       setError("Please enter a valid 6-digit OTP.");
       return;
@@ -154,7 +183,7 @@ function Login() {
 
     try {
       const response = await API.post("/auth/verify-login-otp", {
-        email: email.trim().toLowerCase(),
+        email: normalizedEmail,
         otp,
       });
 
@@ -172,9 +201,9 @@ function Login() {
   };
 
   const handleVerifyEmail = () => {
-    const identifier = formData.identifier.trim();
+    const identifier = formData.identifier.trim().toLowerCase();
 
-    if (!identifier.includes("@")) {
+    if (!isValidEmail(identifier)) {
       setError(
         "Please enter your registered email address to verify your account."
       );
@@ -183,7 +212,7 @@ function Login() {
 
     navigate("/verify-otp", {
       state: {
-        email: identifier.toLowerCase(),
+        email: identifier,
       },
     });
   };
@@ -246,10 +275,7 @@ function Login() {
 
         {/* PASSWORD LOGIN */}
         {loginMethod === "password" && (
-          <form
-            onSubmit={handlePasswordLogin}
-            className="space-y-5"
-          >
+          <form onSubmit={handlePasswordLogin} className="space-y-5">
             <div>
               <label
                 htmlFor="identifier"
@@ -362,6 +388,7 @@ function Login() {
                 }}
                 placeholder="Enter your registered email"
                 autoComplete="email"
+                maxLength={254}
                 required
                 disabled={submitting || otpSent}
                 className="w-full rounded-lg border border-slate-300 px-4 py-3 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50"
@@ -384,9 +411,7 @@ function Login() {
                   maxLength={6}
                   value={otp}
                   onChange={(e) => {
-                    setOtp(
-                      e.target.value.replace(/\D/g, "").slice(0, 6)
-                    );
+                    setOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
                     setError("");
                   }}
                   placeholder="Enter your OTP"
