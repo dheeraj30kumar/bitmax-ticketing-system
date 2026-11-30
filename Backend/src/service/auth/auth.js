@@ -28,11 +28,23 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
+    // Validate input types
+    if (
+        typeof name !== "string" ||
+        typeof email !== "string" ||
+        typeof phone !== "string"
+    ) {
+        const error = new Error("Invalid registration details");
+        error.statusCode = 400;
+        throw error;
+    }
+
     // Normalize input
     name = name.trim();
     email = email.trim().toLowerCase();
     phone = phone.trim();
 
+    // Validate name
     if (name.length < 2 || name.length > 100) {
         const error = new Error(
             "Name must be between 2 and 100 characters"
@@ -41,6 +53,16 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
+    // Validate phone number: exactly 10 digits
+    if (!/^[0-9]{10}$/.test(phone)) {
+        const error = new Error(
+            "Please enter a valid 10-digit phone number."
+        );
+        error.statusCode = 400;
+        throw error;
+    }
+
+    // Validate password
     if (typeof password !== "string" || password.length < 8) {
         const error = new Error(
             "Password must contain at least 8 characters"
@@ -117,6 +139,7 @@ export const registerUser = async (data = {}) => {
     // Send registration OTP through existing Gmail service
     try {
         console.log("Sending registration OTP to:", email);
+
         await sendEmail({
             to: email,
             subject: "Verify Your BitMax Account",
