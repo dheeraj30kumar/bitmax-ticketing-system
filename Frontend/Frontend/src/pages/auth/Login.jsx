@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
 
 import { loginUser } from "../../features/auth/authService";
@@ -11,6 +11,7 @@ import {
 
 function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
 
   const [formData, setFormData] = useState({
@@ -19,7 +20,9 @@ function Login() {
   });
 
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState(location.state?.message || "");
   const [submitting, setSubmitting] = useState(false);
+  const [verificationRequired, setVerificationRequired] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -28,6 +31,11 @@ function Login() {
       ...prev,
       [name]: value,
     }));
+
+    if (name === "identifier") {
+      setVerificationRequired(false);
+      setError("");
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -36,6 +44,8 @@ function Login() {
     if (submitting) return;
 
     setError("");
+    setSuccess("");
+    setVerificationRequired(false);
     setSubmitting(true);
     dispatch(setLoading(true));
 
@@ -56,16 +66,42 @@ function Login() {
 
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(
+      const status = err.response?.status;
+      const errorMessage =
         err.response?.data?.message ||
-          err.message ||
-          "Unable to login. Please try again."
-      );
+        err.message ||
+        "Unable to login. Please try again.";
+
+      setError(errorMessage);
+
+      if (
+        status === 403 &&
+        errorMessage.toLowerCase().includes("verify")
+      ) {
+        setVerificationRequired(true);
+      }
 
       dispatch(setLoading(false));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleVerifyEmail = () => {
+    const identifier = formData.identifier.trim();
+
+    if (!identifier.includes("@")) {
+      setError(
+        "Please enter your registered email address to verify your account."
+      );
+      return;
+    }
+
+    navigate("/verify-otp", {
+      state: {
+        email: identifier.toLowerCase(),
+      },
+    });
   };
 
   return (
@@ -78,6 +114,15 @@ function Login() {
         <p className="mb-8 text-center text-sm text-slate-500">
           Sign in to your support account
         </p>
+
+        {success && (
+          <p
+            role="status"
+            className="mb-5 rounded-lg bg-green-50 p-3 text-sm text-green-700"
+          >
+            {success}
+          </p>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
@@ -134,12 +179,28 @@ function Login() {
           </div>
 
           {error && (
-            <p
+            <div
               role="alert"
               className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
             >
-              {error}
-            </p>
+              <p>{error}</p>
+
+              {verificationRequired && (
+                <div className="mt-3 border-t border-red-200 pt-3">
+                  <p className="mb-2 font-medium text-slate-700">
+                    Your email address is not verified yet.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={handleVerifyEmail}
+                    className="font-semibold text-blue-600 hover:text-blue-700"
+                  >
+                    Verify Email Now →
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           <button
