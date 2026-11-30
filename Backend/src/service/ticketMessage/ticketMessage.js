@@ -15,6 +15,7 @@ import uploadFile, {
 } from "../email/fileUpload.js";
 
 import { createNotification } from "../notification/notification.js";
+import queueEmail from "../email/queueEmail.js";
 
 // BACKGROUND TASK HANDLER
 const runInBackground = (task, label) => {
@@ -27,8 +28,8 @@ const runInBackground = (task, label) => {
     });
 };
 
-// SEND REPLY EMAIL IN BACKGROUND
-const sendReplyEmailInBackground = async (ticket, newMessage, user) => {
+// QUEUE REPLY EMAIL IN BACKGROUND
+const queueReplyEmailInBackground = async (ticket, newMessage, user) => {
     let recipientEmail;
     let emailTemplate;
 
@@ -48,15 +49,15 @@ const sendReplyEmailInBackground = async (ticket, newMessage, user) => {
 
     if (!recipientEmail) return;
 
-    const emailEvent = await EmailEvent.create({
-        ticketId: ticket._id,
-        messageId: newMessage._id,
-        direction: "outbound",
-        status: "pending"
-    });
+    let emailEvent;
 
     try {
-        const { default: sendEmail } = await import("../email/email.js");
+        emailEvent = await EmailEvent.create({
+            ticketId: ticket._id,
+            messageId: newMessage._id,
+            direction: "outbound",
+            status: "pending"
+        });
 
         const emailContent = emailTemplate(
             ticket,
@@ -64,29 +65,31 @@ const sendReplyEmailInBackground = async (ticket, newMessage, user) => {
             user
         );
 
-        const result = await sendEmail({
+        await queueEmail({
             to: recipientEmail,
             subject: emailContent.subject,
             text: emailContent.text,
-            html: emailContent.html
+            html: emailContent.html,
+            emailEventId: emailEvent._id.toString()
         });
 
-        await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-            providerMessageId: result.messageId,
-            status: "sent",
-            processedAt: new Date()
-        });
-
-        console.log("Reply email sent:", recipientEmail);
+        console.log("Reply email queued:", recipientEmail);
 
     } catch (error) {
-        await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-            status: "failed",
-            error: error.message,
-            processedAt: new Date()
-        });
+        if (emailEvent) {
+            await EmailEvent.findByIdAndUpdate(emailEvent._id, {
+                status: "failed",
+                error: error.message,
+                processedAt: new Date()
+            }).catch((updateError) => {
+                console.error(
+                    "Reply email event update failed:",
+                    updateError.message
+                );
+            });
+        }
 
-        console.error("Reply email failed:", error.message);
+        console.error("Reply email queue failed:", error.message);
     }
 };
 
@@ -316,13 +319,13 @@ export const createMessage = async (data, user, files = []) => {
         );
     }
 
-    // 12. BACKGROUND EMAIL
+    // 12. QUEUE EMAIL IN BACKGROUND
     if (
         !internalNote &&
         ["customer", "agent", "admin"].includes(user.role)
     ) {
         runInBackground(
-            () => sendReplyEmailInBackground(ticket, newMessage, user),
+            () => queueReplyEmailInBackground(ticket, newMessage, user),
             "Reply email"
         );
     }

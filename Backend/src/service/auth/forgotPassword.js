@@ -2,9 +2,8 @@
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
-import sendEmail from "../email/email.js";
+import queueEmail from "../email/queueEmail.js";
 
-// Escape HTML to safely display user information in email
 const escapeHtml = (value = "") => {
     return String(value).replace(/[&<>"']/g, (char) => ({
         "&": "&amp;",
@@ -15,7 +14,7 @@ const escapeHtml = (value = "") => {
     })[char]);
 };
 
-// FORGOT PASSWORD - SEND OTP EMAIL
+// FORGOT PASSWORD - QUEUE OTP EMAIL
 export const forgotPassword = async (data = {}) => {
     const identifier = String(
         data.identifier || data.email || ""
@@ -39,7 +38,6 @@ export const forgotPassword = async (data = {}) => {
         return response;
     }
 
-    // Check resend cooldown
     if (
         user.otpLastSentAt &&
         Date.now() - user.otpLastSentAt.getTime() < 60000
@@ -51,13 +49,9 @@ export const forgotPassword = async (data = {}) => {
         throw error;
     }
 
-    // Generate secure six-digit OTP
     const otp = randomInt(100000, 1000000).toString();
-
-    // Hash OTP before storing
     const otpHash = await bcrypt.hash(otp, 10);
 
-    // Store OTP information
     user.otpHash = otpHash;
     user.otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
     user.otpAttempts = 0;
@@ -67,8 +61,7 @@ export const forgotPassword = async (data = {}) => {
     await user.save();
 
     try {
-        // Send OTP through existing Gmail integration
-        await sendEmail({
+        await queueEmail({
             to: user.email,
             subject: "BitMax - Password Reset OTP",
 
@@ -97,20 +90,10 @@ BitMax Support Team
                     border: 1px solid #e2e8f0;
                     border-radius: 12px;
                 ">
-                    <h2 style="color: #2563eb;">
-                        BitMax Support
-                    </h2>
-
+                    <h2 style="color: #2563eb;">BitMax Support</h2>
                     <h3>Password Reset Request</h3>
-
-                    <p>
-                        Hello ${escapeHtml(user.name)},
-                    </p>
-
-                    <p>
-                        We received a request to reset your
-                        BitMax account password.
-                    </p>
+                    <p>Hello ${escapeHtml(user.name)},</p>
+                    <p>We received a request to reset your BitMax account password.</p>
 
                     <div style="
                         margin: 25px 0;
@@ -119,34 +102,18 @@ BitMax Support Team
                         background: #eff6ff;
                         border-radius: 8px;
                     ">
-                        <p style="margin: 0 0 10px;">
-                            Your verification OTP
-                        </p>
-
+                        <p>Your verification OTP</p>
                         <h1 style="
                             margin: 0;
                             color: #2563eb;
                             letter-spacing: 8px;
-                        ">
-                            ${otp}
-                        </h1>
+                        ">${otp}</h1>
                     </div>
 
-                    <p>
-                        This OTP expires in <strong>5 minutes</strong>.
-                    </p>
-
-                    <p>
-                        Do not share this OTP with anyone.
-                    </p>
-
-                    <p>
-                        If you did not request a password reset,
-                        please ignore this email.
-                    </p>
-
+                    <p>This OTP expires in <strong>5 minutes</strong>.</p>
+                    <p>Do not share this OTP with anyone.</p>
+                    <p>If you did not request a password reset, please ignore this email.</p>
                     <hr style="border: 0; border-top: 1px solid #e2e8f0;">
-
                     <p style="font-size: 12px; color: #64748b;">
                         BitMax Ticketing System
                     </p>
@@ -154,10 +121,9 @@ BitMax Support Team
             `
         });
 
-        console.log("Password reset OTP email sent:", user.email);
+        console.log("Password reset OTP queued:", user.email);
 
     } catch (error) {
-        // Clear OTP if email delivery fails
         user.otpHash = undefined;
         user.otpExpiresAt = undefined;
         user.otpPurpose = undefined;

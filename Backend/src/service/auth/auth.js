@@ -2,7 +2,7 @@
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
-import sendEmail from "../email/email.js";
+import queueEmail from "../email/queueEmail.js";
 
 const escapeHtml = (value = "") =>
     String(value).replace(/[&<>"']/g, (char) => ({
@@ -51,14 +51,12 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // Validate email
     if (email.length > 254 || !isValidEmail(email)) {
         const error = new Error("Please enter a valid email address.");
         error.statusCode = 400;
         throw error;
     }
 
-    // Validate phone
     if (!/^[0-9]{10}$/.test(phone)) {
         const error = new Error(
             "Please enter a valid 10-digit phone number."
@@ -67,7 +65,6 @@ export const registerUser = async (data = {}) => {
         throw error;
     }
 
-    // Validate password
     if (password.length < 8) {
         const error = new Error(
             "Password must contain at least 8 characters"
@@ -134,9 +131,9 @@ export const registerUser = async (data = {}) => {
     }
 
     try {
-        console.log("Sending registration OTP to:", email);
+        console.log("Queueing registration OTP email:", email);
 
-        await sendEmail({
+        await queueEmail({
             to: email,
             subject: "Verify Your BitMax Account",
             text: `Hello ${name},
@@ -161,10 +158,10 @@ If you did not create this account, please ignore this email.`,
             `
         });
     } catch (emailError) {
-        console.error("Registration OTP email failed:", emailError);
+        console.error("Registration OTP queue failed:", emailError);
 
         const error = new Error(
-            "Your account was created, but the OTP email could not be sent. Please use Resend OTP."
+            "Your account was created, but the OTP email could not be queued. Please use Resend OTP."
         );
         error.statusCode = 502;
         throw error;
@@ -179,7 +176,7 @@ If you did not create this account, please ignore this email.`,
             role: user.role,
             isVerified: user.isVerified
         },
-        message: "Registration successful. OTP sent to your email. Please verify your account."
+        message: "Registration successful. Verification OTP has been queued for email delivery."
     };
 
     if (process.env.NODE_ENV === "development") {

@@ -2,7 +2,7 @@
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
-import sendEmail from "../email/email.js";
+import queueEmail from "../email/queueEmail.js";
 
 const escapeHtml = (value = "") =>
     String(value).replace(/[&<>"']/g, (char) => ({
@@ -32,7 +32,6 @@ export const sendLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    // OTP login is exclusively for customers
     if (selectedRole !== "customer") {
         const error = new Error("OTP login is available only for users.");
         error.statusCode = 403;
@@ -49,7 +48,6 @@ export const sendLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    // Prevent agents and admins from requesting customer login OTPs
     if (user.role !== "customer") {
         const error = new Error(
             "OTP login is available only for user accounts."
@@ -72,7 +70,6 @@ export const sendLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    // Prevent frequent OTP requests
     if (user.otpLastSentAt) {
         const elapsed = Date.now() - user.otpLastSentAt.getTime();
 
@@ -87,6 +84,14 @@ export const sendLoginOtp = async (data = {}) => {
 
     const otp = randomInt(100000, 1000000).toString();
 
+    const previousOtp = {
+        otpHash: user.otpHash,
+        otpExpiresAt: user.otpExpiresAt,
+        otpAttempts: user.otpAttempts,
+        otpPurpose: user.otpPurpose,
+        otpLastSentAt: user.otpLastSentAt
+    };
+
     user.otpHash = await bcrypt.hash(otp, 10);
     user.otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
     user.otpAttempts = 0;
@@ -96,9 +101,10 @@ export const sendLoginOtp = async (data = {}) => {
     await user.save();
 
     try {
-        await sendEmail({
+        await queueEmail({
             to: email,
             subject: "Your BitMax Login OTP",
+
             text: `Hello ${user.name},
 
 Your BitMax login OTP is: ${otp}
@@ -106,6 +112,7 @@ Your BitMax login OTP is: ${otp}
 This OTP expires in 5 minutes.
 
 If you did not request this OTP, please ignore this email.`,
+
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 24px; color: #334155;">
                     <h2 style="color: #2563eb;">BitMax Login Verification</h2>
@@ -120,17 +127,20 @@ If you did not request this OTP, please ignore this email.`,
                 </div>
             `
         });
+
     } catch (emailError) {
-        user.otpHash = undefined;
-        user.otpExpiresAt = undefined;
-        user.otpPurpose = undefined;
-        user.otpAttempts = 0;
+        user.otpHash = previousOtp.otpHash;
+        user.otpExpiresAt = previousOtp.otpExpiresAt;
+        user.otpAttempts = previousOtp.otpAttempts;
+        user.otpPurpose = previousOtp.otpPurpose;
+        user.otpLastSentAt = previousOtp.otpLastSentAt;
+
         await user.save();
 
-        console.error("Login OTP email failed:", emailError);
+        console.error("Login OTP queue failed:", emailError);
 
         const error = new Error(
-            "Unable to send login OTP. Please try again later."
+            "Unable to queue login OTP. Please try again later."
         );
         error.statusCode = 502;
         throw error;
@@ -138,6 +148,6 @@ If you did not request this OTP, please ignore this email.`,
 
     return {
         success: true,
-        message: "Login OTP sent successfully to your email."
+        message: "Login OTP has been queued for email delivery."
     };
 };

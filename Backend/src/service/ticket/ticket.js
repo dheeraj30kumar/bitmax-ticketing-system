@@ -9,6 +9,7 @@ import ticketCreatedTemplate from "../../templates/email/ticketCreated.template.
 import ticketAssignedTemplate from "../../templates/email/ticketAssigned.template.js";
 import ticketStatusTemplate from "../../templates/email/ticketStatus.template.js";
 import { createNotification } from "../notification/notification.js";
+import queueEmail from "../email/queueEmail.js";
 
 // ALLOWED VALUES
 const ALLOWED_PRIORITIES = ["low", "medium", "high", "urgent"];
@@ -32,7 +33,6 @@ const runInBackground = (task, label) => {
             });
     });
 };
-
 
 // COMMON VALIDATION HELPERS
 const validateObjectId = (id, fieldName = "ID") => {
@@ -86,9 +86,6 @@ const validateCategory = async (categoryId) => {
     return category;
 };
 
-
-// CREATE TICKET
-
 // CREATE TICKET
 export const createTicket = async (data, user) => {
     const startTime = Date.now();
@@ -110,14 +107,12 @@ export const createTicket = async (data, user) => {
     const cleanDescription = validateText(description, "Description", 5000);
 
     validatePriority(priority);
-
     await validateCategory(category);
 
     const ticketNumber = `TKT-${Date.now()}-${Math.floor(
         1000 + Math.random() * 9000
     )}`;
 
-    // 1. CREATE TICKET
     const ticket = await Ticket.create({
         ticketNumber,
         subject: cleanSubject,
@@ -129,7 +124,6 @@ export const createTicket = async (data, user) => {
         status: "open"
     });
 
-    // 2. CREATE TICKET ACTIVITY
     await TicketActivity.create({
         ticketId: ticket._id,
         actorId: user._id,
@@ -146,13 +140,11 @@ export const createTicket = async (data, user) => {
         }
     });
 
-    // 3. SEND CONFIRMATION EMAIL IN BACKGROUND
+    // QUEUE CONFIRMATION EMAIL
     runInBackground(async () => {
         let emailEvent;
 
         try {
-            const { default: sendEmail } = await import("../email/email.js");
-
             emailEvent = await EmailEvent.create({
                 ticketId: ticket._id,
                 direction: "outbound",
@@ -161,29 +153,23 @@ export const createTicket = async (data, user) => {
 
             const emailContent = ticketCreatedTemplate(ticket);
 
-            const result = await sendEmail({
+            await queueEmail({
                 to: ticket.requesterEmail,
                 subject: emailContent.subject,
                 text: emailContent.text,
-                html: emailContent.html
-            });
-
-            await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                providerMessageId: result.messageId,
-                status: "sent",
-                processedAt: new Date()
+                html: emailContent.html,
+                emailEventId: emailEvent._id.toString()
             });
 
             console.log(
-                "Ticket confirmation email sent:",
+                "Ticket confirmation email queued:",
                 ticket.ticketNumber
             );
-
-        } catch (emailError) {
+        } catch (error) {
             if (emailEvent) {
                 await EmailEvent.findByIdAndUpdate(emailEvent._id, {
                     status: "failed",
-                    error: emailError.message,
+                    error: error.message,
                     processedAt: new Date()
                 }).catch((updateError) => {
                     console.error(
@@ -194,8 +180,8 @@ export const createTicket = async (data, user) => {
             }
 
             console.error(
-                "Ticket confirmation email failed:",
-                emailError.message
+                "Ticket confirmation email queue failed:",
+                error.message
             );
         }
     }, "Ticket confirmation email");
@@ -204,13 +190,11 @@ export const createTicket = async (data, user) => {
         `[TICKET TIMING] Ticket created in ${Date.now() - startTime}ms`
     );
 
-    // 4. RETURN RESPONSE WITHOUT WAITING FOR EMAIL
     return {
         message: "Ticket created successfully",
         ticket
     };
 };
-
 
 // GET ALL TICKETS
 export const getAllTickets = async (user) => {
@@ -232,7 +216,6 @@ export const getAllTickets = async (user) => {
         .populate("category", "name")
         .sort({ createdAt: -1 });
 };
-
 
 // GET TICKET BY ID
 export const getTicketById = async (ticketId, user) => {
@@ -263,7 +246,6 @@ export const getTicketById = async (ticketId, user) => {
 
     return ticket;
 };
-
 
 // UPDATE TICKET
 export const updateTicket = async (ticketId, data, user) => {
@@ -351,7 +333,6 @@ export const updateTicket = async (ticketId, data, user) => {
             oldValue[field] = currentValue;
             newValue[field] = newFieldValue;
             changedFields.push(field);
-
             ticket[field] = newFieldValue;
         }
     }
@@ -373,9 +354,6 @@ export const updateTicket = async (ticketId, data, user) => {
 
     return ticket;
 };
-
-
-// ASSIGN TICKET
 
 // ASSIGN TICKET
 export const assignTicket = async (ticketId, agentId, user) => {
@@ -443,7 +421,6 @@ export const assignTicket = async (ticketId, agentId, user) => {
         }
     });
 
-    // IN-APP NOTIFICATION IN BACKGROUND
     runInBackground(async () => {
         await createNotification({
             recipientId: agent._id,
@@ -454,13 +431,11 @@ export const assignTicket = async (ticketId, agentId, user) => {
         });
     }, "Ticket assignment notification");
 
-    // EMAIL IN BACKGROUND
+    // QUEUE ASSIGNMENT EMAIL
     runInBackground(async () => {
         let emailEvent;
 
         try {
-            const { default: sendEmail } = await import("../email/email.js");
-
             emailEvent = await EmailEvent.create({
                 ticketId: ticket._id,
                 direction: "outbound",
@@ -469,21 +444,15 @@ export const assignTicket = async (ticketId, agentId, user) => {
 
             const emailContent = ticketAssignedTemplate(ticket, agent);
 
-            const result = await sendEmail({
+            await queueEmail({
                 to: agent.email,
                 subject: emailContent.subject,
                 text: emailContent.text,
-                html: emailContent.html
+                html: emailContent.html,
+                emailEventId: emailEvent._id.toString()
             });
 
-            await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                providerMessageId: result.messageId,
-                status: "sent",
-                processedAt: new Date()
-            });
-
-            console.log("Ticket assignment email sent:", agent.email);
-
+            console.log("Ticket assignment email queued:", agent.email);
         } catch (error) {
             if (emailEvent) {
                 await EmailEvent.findByIdAndUpdate(emailEvent._id, {
@@ -493,7 +462,7 @@ export const assignTicket = async (ticketId, agentId, user) => {
                 }).catch(() => {});
             }
 
-            console.error("Assignment email failed:", error.message);
+            console.error("Assignment email queue failed:", error.message);
         }
     }, "Ticket assignment email");
 
@@ -503,10 +472,6 @@ export const assignTicket = async (ticketId, agentId, user) => {
 
     return ticket;
 };
-
-
-
-// UPDATE TICKET STATUS
 
 // UPDATE TICKET STATUS
 export const updateTicketStatus = async (ticketId, status, user) => {
@@ -581,7 +546,6 @@ export const updateTicketStatus = async (ticketId, status, user) => {
         }
     });
 
-    // IN-APP NOTIFICATION IN BACKGROUND
     runInBackground(async () => {
         const notificationType =
             ["resolved", "closed", "reopened"].includes(status)
@@ -597,7 +561,7 @@ export const updateTicketStatus = async (ticketId, status, user) => {
         });
     }, "Ticket status notification");
 
-    // EMAIL IN BACKGROUND
+    // QUEUE STATUS EMAIL
     const emailStatuses = ["resolved", "closed", "reopened"];
 
     if (emailStatuses.includes(status)) {
@@ -605,8 +569,6 @@ export const updateTicketStatus = async (ticketId, status, user) => {
             let emailEvent;
 
             try {
-                const { default: sendEmail } = await import("../email/email.js");
-
                 emailEvent = await EmailEvent.create({
                     ticketId: ticket._id,
                     direction: "outbound",
@@ -619,24 +581,18 @@ export const updateTicketStatus = async (ticketId, status, user) => {
                     status
                 );
 
-                const result = await sendEmail({
+                await queueEmail({
                     to: ticket.requesterEmail,
                     subject: emailContent.subject,
                     text: emailContent.text,
-                    html: emailContent.html
-                });
-
-                await EmailEvent.findByIdAndUpdate(emailEvent._id, {
-                    providerMessageId: result.messageId,
-                    status: "sent",
-                    processedAt: new Date()
+                    html: emailContent.html,
+                    emailEventId: emailEvent._id.toString()
                 });
 
                 console.log(
-                    `Ticket ${status} email sent:`,
+                    `Ticket ${status} email queued:`,
                     ticket.requesterEmail
                 );
-
             } catch (error) {
                 if (emailEvent) {
                     await EmailEvent.findByIdAndUpdate(emailEvent._id, {
@@ -646,7 +602,7 @@ export const updateTicketStatus = async (ticketId, status, user) => {
                     }).catch(() => {});
                 }
 
-                console.error("Ticket status email failed:", error.message);
+                console.error("Ticket status email queue failed:", error.message);
             }
         }, "Ticket status email");
     }

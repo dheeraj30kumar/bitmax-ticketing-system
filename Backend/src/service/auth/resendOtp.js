@@ -2,42 +2,53 @@
 import bcrypt from "bcryptjs";
 import { randomInt } from "crypto";
 import User from "../../modules/user/user.model.js";
-import sendEmail from "../email/email.js";
+import queueEmail from "../email/queueEmail.js";
+
+const escapeHtml = (value = "") =>
+    String(value).replace(/[&<>"']/g, (char) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
 
 // RESEND REGISTRATION OTP
 export const resendOtp = async (data = {}) => {
     console.log("UPDATED RESEND OTP SERVICE EXECUTED");
 
-    // 1. Validate email
     const email = data.email;
 
     if (!email || typeof email !== "string") {
-        const error = new Error("Please provide your registered email address.");
+        const error = new Error(
+            "Please provide your registered email address."
+        );
         error.statusCode = 400;
         throw error;
     }
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // 2. Find user
     const user = await User.findOne({
         email: normalizedEmail
     }).select("+otpHash");
 
     if (!user) {
-        const error = new Error("User not found. Please register first.");
+        const error = new Error(
+            "User not found. Please register first."
+        );
         error.statusCode = 404;
         throw error;
     }
 
-    // 3. Check verification
     if (user.isVerified) {
-        const error = new Error("Your account is already verified. Please log in.");
+        const error = new Error(
+            "Your account is already verified. Please log in."
+        );
         error.statusCode = 400;
         throw error;
     }
 
-    // 4. Check resend cooldown
     if (user.otpLastSentAt) {
         const elapsed = Date.now() - user.otpLastSentAt.getTime();
 
@@ -53,16 +64,32 @@ export const resendOtp = async (data = {}) => {
         }
     }
 
-    // 5. Generate OTP
     const otp = randomInt(100000, 1000000).toString();
 
-    // 6. Send OTP email first
-    console.log("Sending registration OTP to:", normalizedEmail);
+    // Save OTP before queueing email
+    const previousOtp = {
+        otpHash: user.otpHash,
+        otpExpiresAt: user.otpExpiresAt,
+        otpAttempts: user.otpAttempts,
+        otpPurpose: user.otpPurpose,
+        otpLastSentAt: user.otpLastSentAt
+    };
+
+    user.otpHash = await bcrypt.hash(otp, 10);
+    user.otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
+    user.otpAttempts = 0;
+    user.otpPurpose = "registration";
+    user.otpLastSentAt = new Date();
+
+    await user.save();
 
     try {
-        await sendEmail({
+        console.log("Queueing registration OTP for:", normalizedEmail);
+
+        await queueEmail({
             to: normalizedEmail,
             subject: "BitMax - Email Verification OTP",
+
             text: `Hello ${user.name},
 
 Your BitMax account verification OTP is: ${otp}
@@ -73,17 +100,12 @@ If you did not request this OTP, please ignore this email.
 
 Regards,
 BitMax Support Team`,
+
             html: `
                 <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 25px; color: #334155;">
                     <h2 style="color: #2563eb;">BitMax Account Verification</h2>
 
-                    <p>Hello ${String(user.name).replace(/[&<>"']/g, char => ({
-                        "&": "&amp;",
-                        "<": "&lt;",
-                        ">": "&gt;",
-                        '"': "&quot;",
-                        "'": "&#39;"
-                    })[char])},</p>
+                    <p>Hello ${escapeHtml(user.name)},</p>
 
                     <p>Use the following OTP to verify your BitMax account:</p>
 
@@ -102,29 +124,29 @@ BitMax Support Team`,
             `
         });
 
-        console.log("Registration OTP email sent successfully.");
+        console.log("Registration OTP queued successfully.");
+
     } catch (emailError) {
-        console.error("Registration OTP email failed:", emailError);
+        console.error("Registration OTP queue failed:", emailError);
+
+        // Restore previous OTP if queue insertion fails
+        user.otpHash = previousOtp.otpHash;
+        user.otpExpiresAt = previousOtp.otpExpiresAt;
+        user.otpAttempts = previousOtp.otpAttempts;
+        user.otpPurpose = previousOtp.otpPurpose;
+        user.otpLastSentAt = previousOtp.otpLastSentAt;
+
+        await user.save();
 
         const error = new Error(
-            "Unable to send OTP email. Please try again later."
+            "Unable to queue OTP email. Please try again later."
         );
 
         error.statusCode = 502;
         throw error;
     }
 
-    // 7. Hash OTP and save after successful email delivery
-    user.otpHash = await bcrypt.hash(otp, 10);
-    user.otpExpiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    user.otpAttempts = 0;
-    user.otpPurpose = "registration";
-    user.otpLastSentAt = new Date();
-
-    await user.save();
-
-    // 8. Return response
     return {
-        message: "A new verification OTP has been sent to your registered email."
+        message: "Your verification OTP has been queued for email delivery."
     };
 };
