@@ -14,6 +14,7 @@ import ticketActivityRoutes from "./routes/ticketActivity/ticketActivity.js";
 import dashboardRoutes from "./routes/dashboard/dashboard.js";
 import inboundEmailTestRoutes from "./routes/email/inboundEmailTest.js";
 import notificationRoutes from "./routes/notification/notification.js";
+import cookieParser from "cookie-parser";
 
 dotenv.config();
 
@@ -43,6 +44,7 @@ app.use(
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(cookieParser());
 
 // API routes
 app.use("/api/v1/auth", authRoutes);
