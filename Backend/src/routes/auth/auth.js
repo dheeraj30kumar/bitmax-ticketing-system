@@ -1,4 +1,3 @@
-
 import express from "express";
 
 import { register } from "../../controllers/auth/auth.js";
@@ -13,6 +12,11 @@ import { forgotPassword } from "../../controllers/auth/forgotPassword.js";
 import { verifyResetOtp } from "../../controllers/auth/verifyResetOtp.js";
 import { resetPassword } from "../../controllers/auth/resetPassword.js";
 
+import {
+    refreshTokenController,
+    logoutController
+} from "../../controllers/auth/refreshToken.js";
+
 const router = express.Router();
 
 // Registration
@@ -24,6 +28,12 @@ router.post("/login", login);
 // Email OTP login
 router.post("/send-login-otp", sendLoginOtpController);
 router.post("/verify-login-otp", verifyLoginOtpController);
+
+// Refresh token
+router.post("/refresh-token", refreshTokenController);
+
+// Logout
+router.post("/logout", logoutController);
 
 // Registration OTP
 router.post("/verify-otp", verifyOtpController);
