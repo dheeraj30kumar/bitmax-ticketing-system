@@ -1,4 +1,3 @@
-
 import {
   LayoutDashboard,
   Ticket,
@@ -12,6 +11,8 @@ import {
 
 import { NavLink, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
+
+import API from "../../services/api";
 
 import { logout } from "../../features/auth/authSlice";
 import { clearNotifications } from "../../features/notifications/notificationSlice";
@@ -28,14 +29,20 @@ function Sidebar({ isOpen, onClose }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
 
-  const handleLogout = () => {
-    localStorage.removeItem("accessToken");
+  const handleLogout = async () => {
+    try {
+      await API.post("/auth/logout");
+    } catch (error) {
+      console.error("Backend logout failed:", error);
+    } finally {
+      localStorage.removeItem("accessToken");
 
-    dispatch(logout());
-    dispatch(clearNotifications());
+      dispatch(logout());
+      dispatch(clearNotifications());
 
-    onClose?.();
-    navigate("/login", { replace: true });
+      onClose?.();
+      navigate("/login", { replace: true });
+    }
   };
 
   const linkClass = ({ isActive }) =>

@@ -1,6 +1,7 @@
 
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
+import crypto from "crypto";
 import User from "../../modules/user/user.model.js";
 
 // Generate JWT access token
@@ -16,9 +17,22 @@ export const generateAccessToken = (user) => {
         },
         process.env.JWT_SECRET,
         {
-            expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "1d"
+            expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m"
         }
     );
+};
+
+// Generate secure refresh token
+const generateRefreshToken = () => {
+    return crypto.randomBytes(64).toString("hex");
+};
+
+// Hash refresh token before storing it
+const hashRefreshToken = (token) => {
+    return crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
 };
 
 // Return safe user information
@@ -66,7 +80,9 @@ export const loginUser = async (data = {}) => {
         throw error;
     }
 
-    const user = await User.findOne({ email }).select("+passwordHash");
+    const user = await User.findOne({ email }).select(
+        "+passwordHash +sessions"
+    );
 
     if (!user) {
         const error = new Error("Invalid email or password");
@@ -74,7 +90,6 @@ export const loginUser = async (data = {}) => {
         throw error;
     }
 
-    // Verify that the selected login role matches the actual account role
     if (user.role !== selectedRole) {
         const error = new Error(
             `This account is not registered as ${selectedRole}. Please select the correct login option.`
@@ -139,18 +154,39 @@ export const loginUser = async (data = {}) => {
         throw error;
     }
 
+    // Successful login
     user.loginAttempts = 0;
     user.lockUntil = undefined;
     user.lastLoginAt = new Date();
 
-    await user.save();
+    // Remove expired sessions
+    user.sessions = (user.sessions || []).filter(
+        (session) => session.expiresAt > new Date()
+    );
 
+    // Generate tokens
     const accessToken = generateAccessToken(user);
+    const refreshToken = generateRefreshToken();
+
+    const refreshTokenHash = hashRefreshToken(refreshToken);
+
+    const REFRESH_TOKEN_EXPIRY = 7 * 24 * 60 * 60 * 1000;
+
+    // Save refresh token session
+    user.sessions.push({
+        refreshTokenHash,
+        deviceInfo: data.deviceInfo || null,
+        ipAddress: data.ipAddress || null,
+        expiresAt: new Date(Date.now() + REFRESH_TOKEN_EXPIRY)
+    });
+
+    await user.save();
 
     return {
         success: true,
         message: "Login successful",
         accessToken,
+        refreshToken,
         user: getSafeUser(user)
     };
 };
