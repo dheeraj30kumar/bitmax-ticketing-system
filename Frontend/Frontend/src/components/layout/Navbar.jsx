@@ -1,4 +1,3 @@
-
 import {
   Bell,
   Search,
@@ -9,8 +8,9 @@ import {
 
 import { useDispatch, useSelector } from "react-redux";
 import { useNavigate } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
+import API from "../../services/api";
 import { logout } from "../../features/auth/authSlice";
 
 import {
@@ -25,6 +25,8 @@ import {
 function Navbar({ onMenuClick }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const user = useSelector((state) => state.auth.user);
 
@@ -61,13 +63,27 @@ function Navbar({ onMenuClick }) {
     };
   }, [dispatch]);
 
-  const handleLogout = () => {
-    localStorage.removeItem("accessToken");
+  const handleLogout = async () => {
+    if (loggingOut) return;
 
-    dispatch(logout());
-    dispatch(clearNotifications());
+    setLoggingOut(true);
 
-    navigate("/login", { replace: true });
+    try {
+      // Revoke refresh-token session on backend
+      await API.post("/auth/logout");
+    } catch (error) {
+      console.error("Backend logout failed:", error);
+    } finally {
+      // Always clear frontend authentication
+      localStorage.removeItem("accessToken");
+
+      dispatch(logout());
+      dispatch(clearNotifications());
+
+      navigate("/login", { replace: true });
+
+      setLoggingOut(false);
+    }
   };
 
   return (
@@ -153,13 +169,15 @@ function Navbar({ onMenuClick }) {
         <button
           type="button"
           onClick={handleLogout}
+          disabled={loggingOut}
           title="Logout"
           aria-label="Logout"
-          className="flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 sm:px-3 sm:py-2"
+          className="flex shrink-0 items-center justify-center gap-2 rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:py-2"
         >
           <LogOut size={17} />
+
           <span className="hidden text-sm font-medium sm:inline">
-            Logout
+            {loggingOut ? "Logging out..." : "Logout"}
           </span>
         </button>
       </div>

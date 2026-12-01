@@ -1,7 +1,21 @@
 
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import User from "../../modules/user/user.model.js";
 import { generateAccessToken } from "./authLogin.js";
+
+// Generate secure refresh token
+const generateRefreshToken = () => {
+    return crypto.randomBytes(64).toString("hex");
+};
+
+// Hash refresh token before storing
+const hashRefreshToken = (token) => {
+    return crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
+};
 
 export const verifyLoginOtp = async (data = {}) => {
     const email = String(data.email || "").trim().toLowerCase();
@@ -28,7 +42,9 @@ export const verifyLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    const user = await User.findOne({ email }).select("+otpHash");
+    const user = await User.findOne({ email }).select(
+        "+otpHash +sessions"
+    );
 
     if (!user) {
         const error = new Error("Invalid or expired OTP.");
@@ -36,7 +52,6 @@ export const verifyLoginOtp = async (data = {}) => {
         throw error;
     }
 
-    // Prevent agents and admins from using customer OTP login
     if (user.role !== "customer") {
         const error = new Error(
             "OTP login is available only for user accounts."
@@ -119,14 +134,33 @@ export const verifyLoginOtp = async (data = {}) => {
     user.otpLastSentAt = undefined;
     user.lastLoginAt = new Date();
 
-    await user.save();
+    // Remove expired sessions
+    user.sessions = (user.sessions || []).filter(
+        (session) => session.expiresAt > new Date()
+    );
 
+    // Generate access and refresh tokens
     const accessToken = generateAccessToken(user);
+    const refreshToken = generateRefreshToken();
+    const refreshTokenHash = hashRefreshToken(refreshToken);
+
+    const REFRESH_TOKEN_EXPIRY = 7 * 24 * 60 * 60 * 1000;
+
+    // Save new device session
+    user.sessions.push({
+        refreshTokenHash,
+        deviceInfo: data.deviceInfo || null,
+        ipAddress: data.ipAddress || null,
+        expiresAt: new Date(Date.now() + REFRESH_TOKEN_EXPIRY)
+    });
+
+    await user.save();
 
     return {
         success: true,
         message: "Login successful",
         accessToken,
+        refreshToken,
         user: {
             id: user._id,
             name: user.name,
