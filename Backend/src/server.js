@@ -1,7 +1,10 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
+
 import connectDB from "./config/database.js";
+
 import userRoutes from "./routes/user/user.js";
 import authRoutes from "./routes/auth/auth.js";
 import ticketRoutes from "./routes/ticket/ticket.js";
@@ -13,22 +16,13 @@ import inboundEmailTestRoutes from "./routes/email/inboundEmailTest.js";
 import notificationRoutes from "./routes/notification/notification.js";
 
 dotenv.config();
+
 console.log("EMAIL_USER loaded:", !!process.env.EMAIL_USER);
 console.log("EMAIL_PASS loaded:", !!process.env.EMAIL_PASS);
 console.log("EMAIL_FROM loaded:", !!process.env.EMAIL_FROM);
-const { default: sendEmail } = await import("./service/email/email.js");
-// Test Gmail IMAP connection
-const { verifyImapConnection } = await import("./service/email/imap.js");
-
-try {
-    await verifyImapConnection();
-} catch (error) {
-    console.error("IMAP verification failed:", error.message);
-    console.error("IMAP error code:", error.code);
-    console.error("IMAP response:", error.response);
-}
 
 const app = express();
+
 const allowedOrigins = [
     "http://localhost:5173",
     process.env.FRONTEND_URL
@@ -46,32 +40,22 @@ app.use(
         credentials: true,
     })
 );
-// Start automatic inbound email polling
-const { pollIncomingEmails } = await import(
-    "./service/email/emailPoller.js"
-);
-
-// Check Gmail every 30 seconds
-setInterval(() => {
-    pollIncomingEmails();
-}, 30 * 1000);
-
-// Run the first check after server startup
-pollIncomingEmails();
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// API routes
 app.use("/api/v1/auth", authRoutes);
-// User routes
 app.use("/api/v1/users", userRoutes);
 app.use("/api/v1/tickets", ticketRoutes);
+
 app.get("/test-ticket-route", (req, res) => {
     res.json({
         success: true,
         message: "Ticket route is mounted correctly"
     });
 });
+
 app.use("/api/v1/categories", categoryRoutes);
 app.use("/api/v1/ticket-messages", ticketMessageRoutes);
 app.use("/api/v1/ticket-activities", ticketActivityRoutes);
@@ -79,13 +63,11 @@ app.use("/api/v1/dashboard", dashboardRoutes);
 app.use("/api/v1/email", inboundEmailTestRoutes);
 app.use("/api/v1/notifications", notificationRoutes);
 
-// HEALTH CHECK API
+// Health check
 app.get("/health", async (req, res) => {
     try {
         const mongoose = await import("mongoose");
-
         const dbState = mongoose.default.connection.readyState;
-
         const databaseConnected = dbState === 1;
 
         return res.status(databaseConnected ? 200 : 503).json({
@@ -97,7 +79,6 @@ app.get("/health", async (req, res) => {
             database: databaseConnected ? "connected" : "disconnected",
             timestamp: new Date().toISOString()
         });
-
     } catch (error) {
         return res.status(503).json({
             success: false,
@@ -107,13 +88,15 @@ app.get("/health", async (req, res) => {
     }
 });
 
+// Root route
 app.get("/", (req, res) => {
     res.status(200).json({
         success: true,
         message: "BitMax Ticketing API is running"
     });
 });
-// TEMPORARY EMAIL TEST API
+
+// Temporary email test API
 app.post("/api/v1/test-email", async (req, res, next) => {
     try {
         const { to } = req.body;
@@ -124,6 +107,10 @@ app.post("/api/v1/test-email", async (req, res, next) => {
                 message: "Recipient email is required",
             });
         }
+
+        const { default: sendEmail } = await import(
+            "./service/email/email.js"
+        );
 
         const result = await sendEmail({
             to,
@@ -146,7 +133,7 @@ app.post("/api/v1/test-email", async (req, res, next) => {
     }
 });
 
-// GLOBAL ERROR HANDLING MIDDLEWARE
+// Global error handling
 app.use((err, req, res, next) => {
     console.error("GLOBAL ERROR:", err);
 
@@ -164,13 +151,77 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 8000;
 
+let emailWorker;
+
 const startServer = async () => {
     try {
+        // Connect MongoDB once
         await connectDB();
 
-        app.listen(PORT, () => {
-            console.log(`Server running on http://localhost:${PORT}`);
+        // Start BullMQ worker
+        const workerModule = await import(
+            "./workers/email.worker.js"
+        );
+
+        emailWorker = workerModule.default;
+
+        console.log("Background email worker started successfully");
+
+        // Start Gmail IMAP
+        const { verifyImapConnection } = await import(
+            "./service/email/imap.js"
+        );
+
+        try {
+            await verifyImapConnection();
+        } catch (error) {
+            console.error("IMAP verification failed:", error.message);
+            console.error("IMAP error code:", error.code);
+            console.error("IMAP response:", error.response);
+        }
+
+        // Start automatic inbound email polling
+        const { pollIncomingEmails } = await import(
+            "./service/email/emailPoller.js"
+        );
+
+        setInterval(() => {
+            pollIncomingEmails().catch((error) => {
+                console.error("Inbound email polling failed:", error.message);
+            });
+        }, 30 * 1000);
+
+        pollIncomingEmails().catch((error) => {
+            console.error("Initial inbound email polling failed:", error.message);
         });
+
+        // Start API server
+        const server = app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
+        });
+
+        // Graceful shutdown
+        const shutdown = async (signal) => {
+            console.log(`${signal} received. Shutting down...`);
+
+            try {
+                if (emailWorker) {
+                    await emailWorker.close();
+                }
+
+                server.close(() => {
+                    console.log("HTTP server closed");
+                    process.exit(0);
+                });
+            } catch (error) {
+                console.error("Shutdown failed:", error.message);
+                process.exit(1);
+            }
+        };
+
+        process.on("SIGTERM", () => shutdown("SIGTERM"));
+        process.on("SIGINT", () => shutdown("SIGINT"));
+
     } catch (error) {
         console.error("Server startup failed:", error.message);
         process.exit(1);

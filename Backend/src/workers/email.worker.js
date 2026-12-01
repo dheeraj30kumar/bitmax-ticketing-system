@@ -4,18 +4,21 @@ dotenv.config();
 
 import { Worker } from "bullmq";
 import redisConnection from "../config/redis.js";
-import connectDB from "../config/database.js";
 import EmailEvent from "../modules/email/emailEvent.model.js";
 import sendEmail from "../service/email/email.js";
-
-await connectDB();
 
 const emailWorker = new Worker(
     "emailQueue",
     async (job) => {
         console.log(`Processing email job: ${job.id}`);
 
-        const { to, subject, html, text, emailEventId } = job.data;
+        const {
+            to,
+            subject,
+            html,
+            text,
+            emailEventId
+        } = job.data;
 
         if (emailEventId) {
             await EmailEvent.findByIdAndUpdate(emailEventId, {
@@ -43,6 +46,7 @@ const emailWorker = new Worker(
             console.log(`Email job ${job.id} sent successfully`);
 
             return result;
+
         } catch (error) {
             if (emailEventId && job.attemptsMade >= 2) {
                 await EmailEvent.findByIdAndUpdate(emailEventId, {
@@ -66,7 +70,10 @@ emailWorker.on("completed", (job) => {
 });
 
 emailWorker.on("failed", (job, error) => {
-    console.error(`Email job ${job?.id} failed:`, error.message);
+    console.error(
+        `Email job ${job?.id} failed:`,
+        error.message
+    );
 });
 
 emailWorker.on("error", (error) => {
